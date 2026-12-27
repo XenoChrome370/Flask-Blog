@@ -9,7 +9,7 @@
         <h1>Edit Message</h1>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>
@@ -17,7 +17,8 @@
 
 <div class="edit-wrap">
     <section class="panel card">
-        <form method="POST" action="{{ url_for('edit_message', message_index=message_index) }}">
+        <form method="POST" action="{% url 'edit_message' message_index=message_index %}">
+            {% csrf_token %}
             <div class="field">
                 <label for="message">Message text</label>
                 <textarea name="message" id="message" required style="min-height: 180px;">{{ message.message }}</textarea>
@@ -27,7 +28,7 @@
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-check" aria-hidden="true"></i> Save Changes
                 </button>
-                <a href="{{ url_for('home') }}" class="btn btn-secondary">Cancel</a>
+                <a href="{% url 'home' %}" class="btn btn-secondary">Cancel</a>
             </div>
         </form>
     </section>
@@ -35,12 +36,12 @@
     <section class="panel card edit-info">
         <h3>Original message info</h3>
         <p><strong>Posted by:</strong> {{ message.username }}</p>
-        <p><strong>Posted on:</strong> {{ message.timestamp.strftime('%B %d, %Y, at %H:%M') }}</p>
+        <p><strong>Posted on:</strong> {{ message.timestamp|date:"F d, Y" }}, at {{ message.timestamp|date:"H:i" }}</p>
         {% if message.image_filenames %}
             <p><strong>Images in this post:</strong></p>
             <div class="message-image">
                 {% for img in message.image_filenames %}
-                    <img src="{{ url_for('static', filename='uploads/' + img) }}" alt="Image attached to post" loading="lazy" style="max-height: 180px;">
+                    <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post" loading="lazy" style="max-height: 180px;">
                 {% endfor %}
             </div>
         {% endif %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static blog_extras %}
 
 {% block title %}Private Messages | Message Board{% endblock %}
 
@@ -10,7 +11,7 @@
         <p class="page-subtitle">One-to-one conversations, delivered in real time.</p>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>
@@ -18,7 +19,8 @@
 
 <section class="pm-composer card" aria-labelledby="pmComposeTitle">
     <h2 id="pmComposeTitle"><i class="fas fa-pen-to-square" aria-hidden="true"></i> Send a message</h2>
-    <form id="pmForm" method="POST" action="{{ url_for('private_messages') }}" enctype="multipart/form-data">
+    <form id="pmForm" method="POST" action="{% url 'private_messages' %}" enctype="multipart/form-data">
+        {% csrf_token %}
         <div class="field">
             <label for="userSearchInput">To</label>
             <div class="user-picker">
@@ -64,12 +66,12 @@
     <h2>Your messages</h2>
 </div>
 
-{% if messages %}
-    <div class="pm-container" data-username="{{ session.get('username', '') }}">
-        {% for msg in messages %}
-            <div class="pm-box {% if msg.sender == session['username'] %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
+{% if posts %}
+    <div class="pm-container" data-username="{{ request.user.username }}">
+        {% for msg in posts %}
+            <div class="pm-box {% if msg.sender == request.user.username %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
                 <div class="pm-meta">
-                    {% if msg.sender == session['username'] %}
+                    {% if msg.sender == request.user.username %}
                         <span class="pm-label">To</span>
                         <span class="pm-user">{{ msg.receiver }}</span>
                     {% else %}
@@ -77,12 +79,12 @@
                         <span class="pm-user">{{ msg.sender }}</span>
                     {% endif %}
                 </div>
-                <div class="pm-body">{{ msg.message | nl2br }}</div>
+                <div class="pm-body">{{ msg.message|nl2br }}</div>
                 {% if msg.images %}
                     <div class="pm-images">
                         {% for img in msg.images %}
                             <div class="message-image">
-                                <img src="{{ url_for('uploaded_file', filename=img) }}" alt="Private message image" loading="lazy">
+                                <img src="{% url 'uploaded_file' filename=img %}" alt="Private message image" loading="lazy">
                             </div>
                         {% endfor %}
                     </div>
@@ -91,6 +93,7 @@
         {% endfor %}
     </div>
 {% else %}
+    <div class="pm-container" data-username="{{ request.user.username }}" hidden></div>
     <div class="empty-state">
         <i class="far fa-envelope" aria-hidden="true"></i>
         <h3>No private messages</h3>
@@ -100,6 +103,6 @@
 {% endblock %}
 
 {% block scripts %}
-    <script src="{{ url_for('static', filename='js/private_message_search.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/private_messages.js') }}"></script>
+    <script src="{% static 'js/private_message_search.js' %}"></script>
+    <script src="{% static 'js/private_messages.js' %}"></script>
 {% endblock %}

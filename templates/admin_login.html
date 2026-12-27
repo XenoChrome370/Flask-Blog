@@ -11,7 +11,8 @@
     <h1>Admin Access</h1>
     <p class="page-subtitle">Enter the admin password to continue.</p>
 
-    <form method="POST" action="{{ url_for('admin_panel') }}" class="form-stack">
+    <form method="POST" action="{% url 'admin_panel' %}" class="form-stack">
+        {% csrf_token %}
         <div class="field">
             <label for="admin_password">Admin password</label>
             <div class="password-wrap">
@@ -25,7 +26,7 @@
     </form>
 
     <div>
-        <a href="{{ url_for('home') }}" class="auth-back">
+        <a href="{% url 'home' %}" class="auth-back">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>

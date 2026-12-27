@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}#{{ tag }} | Message Board{% endblock %}
 
@@ -7,38 +8,40 @@
     <div class="page-head-main">
         <p class="eyebrow">Hashtag</p>
         <h1>#{{ tag }}</h1>
-        <p class="page-subtitle">{{ messages|length }} message{{ 's' if messages|length != 1 else '' }} found with this hashtag.</p>
+        <p class="page-subtitle">{{ posts|length }} message{% if posts|length != 1 %}s{% endif %} found with this hashtag.</p>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>
 </div>
 
-{% if messages %}
-    {% for msg in messages %}
+{% if posts %}
+    {% for msg in posts %}
         <article class="message">
             <header class="message-header">
-                <a class="message-author" href="{{ url_for('profile', username=msg.username) }}">
-                    {% set author = users.get(msg.username) %}
+                <a class="message-author" href="{% url 'profile' username=msg.username %}">
+                    {% with author=users|lookup:msg.username %}
                     {% if author and author.profile_picture %}
-                        <img src="{{ url_for('uploaded_file', filename=author.profile_picture) }}" alt="{{ msg.username }}" class="post-avatar">
+                        <img src="{% url 'uploaded_file' filename=author.profile_picture %}" alt="{{ msg.username }}" class="post-avatar">
                     {% else %}
-                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username[0].upper() }}</span>
+                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username|slice:":1"|upper }}</span>
                     {% endif %}
+                    {% endwith %}
                     <span class="author-meta">
                         <strong class="author-name">{{ msg.username }}</strong>
-                        <span class="post-timestamp">{{ msg.timestamp.strftime('%B %d, %Y, at %H:%M') }}</span>
+                        <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
                     </span>
                 </a>
 
-                {% if msg.username == session['username'] %}
+                {% if request.user.is_authenticated and msg.username == request.user.username %}
                     <div class="message-owner-actions">
-                        <a href="{{ url_for('edit_message', message_index=loop.index0) }}" class="icon-btn" title="Edit message" aria-label="Edit message">
+                        <a href="{% url 'edit_message' message_index=msg.id %}" class="icon-btn" title="Edit message" aria-label="Edit message">
                             <i class="fas fa-pen" aria-hidden="true"></i>
                         </a>
-                        <form method="POST" action="{{ url_for('delete_message', message_index=loop.index0) }}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                        <form method="POST" action="{% url 'delete_message' message_index=msg.id %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                            {% csrf_token %}
                             <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
                                 <i class="fas fa-trash" aria-hidden="true"></i>
                             </button>
@@ -47,25 +50,26 @@
                 {% endif %}
             </header>
 
-            <div class="message-body">{{ msg.message | nl2br | hashtag_links }}</div>
+            <div class="message-body">{{ msg.message|nl2br|hashtag_links }}</div>
 
             {% if msg.image_filenames %}
                 <div class="message-image">
                     {% for img in msg.image_filenames %}
-                        <img src="{{ url_for('static', filename='uploads/' + img) }}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
+                        <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
                     {% endfor %}
                 </div>
             {% endif %}
 
             <footer class="post-meta">
-                <form action="{{ url_for('like_message', message_index=loop.index0) }}" method="post">
+                <form action="{% url 'like_message' message_index=msg.id %}" method="post">
+                    {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-success">
                         <i class="fas fa-heart" aria-hidden="true"></i>
                         <span>{{ msg.likes }}</span>
                         <span class="sr-only">likes</span>
                     </button>
                 </form>
-                <a href="{{ url_for('profile', username=msg.username) }}">View profile</a>
+                <a href="{% url 'profile' username=msg.username %}">View profile</a>
             </footer>
         </article>
     {% endfor %}
@@ -74,7 +78,7 @@
         <i class="fas fa-hashtag" aria-hidden="true"></i>
         <h3>No messages found</h3>
         <p>Nobody has posted with #{{ tag }} yet.</p>
-        <a href="{{ url_for('home') }}" class="btn btn-primary">Back to feed</a>
+        <a href="{% url 'home' %}" class="btn btn-primary">Back to feed</a>
     </div>
 {% endif %}
 {% endblock %}

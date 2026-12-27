@@ -12,6 +12,7 @@
     <p class="page-subtitle">Pick a username and join the conversation.</p>
 
     <form method="POST" class="form-stack">
+        {% csrf_token %}
         <div class="field">
             <label for="username">Username</label>
             <input type="text" id="username" name="username" placeholder="Choose a username" autocomplete="username" required autofocus>
@@ -37,6 +38,6 @@
         <button type="submit" class="btn btn-primary btn-block">Sign up</button>
     </form>
 
-    <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+    <p class="auth-switch">Already have an account? <a href="{% url 'login' %}">Log in</a></p>
 </div>
 {% endblock %}

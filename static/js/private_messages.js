@@ -27,6 +27,13 @@ document.addEventListener('DOMContentLoaded', function() {
         let lastId = getCurrentLastId();
         const POLL_MS = 5000;
 
+        function getCsrfToken() {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta && meta.content) return meta.content;
+            const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+            return match ? decodeURIComponent(match[1]) : '';
+        }
+
         function escapeHtml(s) {
             return String(s).replace(/[&<>"']/g, function(c) {
                 return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"})[c];
@@ -121,10 +128,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
             try {
                 if (statusSpan) statusSpan.textContent = 'Sending...';
+                const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+                const csrfToken = (csrfMeta && csrfMeta.content) ? csrfMeta.content : '';
                 const res = await fetch('/api/private_messages', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
                     },
                     credentials: 'same-origin',
                     body: JSON.stringify({

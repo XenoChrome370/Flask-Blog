@@ -9,7 +9,7 @@
         <h1>Edit Reply</h1>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>
@@ -17,7 +17,8 @@
 
 <div class="edit-wrap">
     <section class="panel card">
-        <form method="POST" action="{{ url_for('edit_reply', message_index=message_index, reply_index=reply_index) }}">
+        <form method="POST" action="{% url 'edit_reply' message_index=message_index reply_index=reply_index %}">
+            {% csrf_token %}
             <div class="field">
                 <label for="reply">Reply text</label>
                 <textarea name="reply" id="reply" required style="min-height: 150px;">{{ reply_content }}</textarea>
@@ -27,7 +28,7 @@
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-check" aria-hidden="true"></i> Save Changes
                 </button>
-                <a href="{{ request.referrer or url_for('home') }}" class="btn btn-secondary">Cancel</a>
+                <a href="{% if request.META.HTTP_REFERER %}{{ request.META.HTTP_REFERER }}{% else %}{% url 'home' %}{% endif %}" class="btn btn-secondary">Cancel</a>
             </div>
         </form>
     </section>

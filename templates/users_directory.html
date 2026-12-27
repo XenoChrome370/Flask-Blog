@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}Users Directory | Message Board{% endblock %}
 
@@ -18,9 +19,9 @@
                 <article class="user-card">
                     <div class="user-card-header">
                         {% if user.profile_picture %}
-                            <img src="{{ url_for('uploaded_file', filename=user.profile_picture) }}" alt="{{ user.username }}" class="user-avatar">
+                            <img src="{% url 'uploaded_file' filename=user.profile_picture %}" alt="{{ user.username }}" class="user-avatar">
                         {% else %}
-                            <span class="user-avatar avatar-fallback" aria-hidden="true">{{ user.username[0].upper() }}</span>
+                            <span class="user-avatar avatar-fallback" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
                         {% endif %}
                     </div>
 
@@ -45,17 +46,21 @@
                         </div>
 
                         <div class="user-actions">
-                            {% if user.username in users[current_user].following %}
-                                <form method="POST" action="{{ url_for('unfollow_user', username=user.username) }}">
+                            {% with current=users|lookup:current_user %}
+                            {% if user.username in current.following %}
+                                <form method="POST" action="{% url 'unfollow_user' username=user.username %}">
+                                    {% csrf_token %}
                                     <button type="submit" class="btn btn-unfollow">Unfollow</button>
                                 </form>
                             {% else %}
-                                <form method="POST" action="{{ url_for('follow_user', username=user.username) }}">
+                                <form method="POST" action="{% url 'follow_user' username=user.username %}">
+                                    {% csrf_token %}
                                     <button type="submit" class="btn btn-follow">Follow</button>
                                 </form>
                             {% endif %}
+                            {% endwith %}
 
-                            <a href="{{ url_for('profile', username=user.username) }}" class="btn btn-view-profile">View Profile</a>
+                            <a href="{% url 'profile' username=user.username %}" class="btn btn-view-profile">View Profile</a>
                         </div>
                     </div>
                 </article>

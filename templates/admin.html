@@ -10,23 +10,23 @@
         <p class="page-subtitle">Manage registered accounts. The built-in admin account is protected.</p>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-house" aria-hidden="true"></i> Back to Home
         </a>
     </div>
 </div>
 
 <nav class="admin-tabs" aria-label="Admin sections">
-    <a href="{{ url_for('admin_panel') }}" class="btn btn-outline" aria-current="page">
+    <a href="{% url 'admin_panel' %}" class="btn btn-outline" aria-current="page">
         <i class="fas fa-users" aria-hidden="true"></i> Users
     </a>
-    <a href="{{ url_for('admin_messages') }}" class="btn btn-outline">
+    <a href="{% url 'admin_messages' %}" class="btn btn-outline">
         <i class="fas fa-comments" aria-hidden="true"></i> Manage Messages
     </a>
-    <a href="{{ url_for('admin_private_messages') }}" class="btn btn-outline">
+    <a href="{% url 'admin_private_messages' %}" class="btn btn-outline">
         <i class="fas fa-envelope" aria-hidden="true"></i> Manage Private Messages
     </a>
-    <a href="{{ url_for('admin_logout') }}" class="btn btn-ghost">
+    <a href="{% url 'admin_logout' %}" class="btn btn-ghost">
         <i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i> Admin Logout
     </a>
 </nav>
@@ -47,8 +47,7 @@
                     <td><strong>{{ u.username }}</strong></td>
                     <td>{{ u.bio }}</td>
                     <td>
-                        {% set is_banned = u.banned if u.banned is defined else False %}
-                        {% if is_banned %}
+                        {% if u.banned %}
                             <span class="badge badge-banned">Banned</span>
                         {% else %}
                             <span class="badge badge-active">Active</span>
@@ -57,17 +56,19 @@
                     <td>
                         {% if u.username != 'admin' %}
                             <div class="action-row">
-                                {% set is_banned = u.banned if u.banned is defined else False %}
-                                {% if is_banned %}
-                                    <form method="POST" action="{{ url_for('admin_unban_user', username_to_unban=u.username) }}">
+                                {% if u.banned %}
+                                    <form method="POST" action="{% url 'admin_unban_user' username_to_unban=u.username %}">
+                                        {% csrf_token %}
                                         <button type="submit" class="btn btn-sm btn-outline-success">Unban</button>
                                     </form>
                                 {% else %}
-                                    <form method="POST" action="{{ url_for('admin_ban_user', username_to_ban=u.username) }}">
+                                    <form method="POST" action="{% url 'admin_ban_user' username_to_ban=u.username %}">
+                                        {% csrf_token %}
                                         <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Ban user {{ u.username }}? They will not be able to log in.')">Ban</button>
                                     </form>
                                 {% endif %}
-                                <form method="POST" action="{{ url_for('admin_delete_user', username_to_delete=u.username) }}">
+                                <form method="POST" action="{% url 'admin_delete_user' username_to_delete=u.username %}">
+                                    {% csrf_token %}
                                     <button type="submit" class="btn btn-sm btn-secondary" onclick="return confirm('Delete user {{ u.username }}? This will remove their messages and update favorites.')">Delete</button>
                                 </form>
                             </div>

@@ -7,7 +7,7 @@
     <p class="eyebrow" style="font-size: 0.8rem;">Error 404</p>
     <h1 style="font-size: clamp(2.6rem, 8vw, 4rem); background: linear-gradient(135deg, var(--accent), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent;">Page not found</h1>
     <p>Sorry, the page you are looking for doesn't exist or has moved.</p>
-    <a href="{{ url_for('home') }}" class="btn btn-primary" style="margin-top: 8px;">
+    <a href="{% url 'home' %}" class="btn btn-primary" style="margin-top: 8px;">
         <i class="fas fa-house" aria-hidden="true"></i> Go back to the homepage
     </a>
 </div>

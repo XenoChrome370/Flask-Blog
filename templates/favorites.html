@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}Favorites | Message Board{% endblock %}
 
@@ -10,37 +11,39 @@
         <p class="page-subtitle">Everything you've starred, in one place.</p>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>
 </div>
 
-{% if messages %}
-    {% for msg, idx in zip(messages, indices) %}
-        {% set current_username_lower = session['username']|lower %}
-        {% set message_lower = msg.message|lower %}
-        <article class="message {% if '@' + current_username_lower in message_lower or '@all' in message_lower %}mentioned{% endif %}">
+{% if posts %}
+    {% for msg in posts %}
+        {% with idx=msg.id current_username_lower=request.user.username|lower message_lower=msg.message|lower %}
+        {% with mention_token='@'|add:current_username_lower %}
+        <article class="message {% if mention_token in message_lower or '@all' in message_lower %}mentioned{% endif %}">
             <header class="message-header">
-                <a class="message-author" href="{{ url_for('profile', username=msg.username) }}">
-                    {% set author = users.get(msg.username) %}
+                <a class="message-author" href="{% url 'profile' username=msg.username %}">
+                    {% with author=users|lookup:msg.username %}
                     {% if author and author.profile_picture %}
-                        <img src="{{ url_for('uploaded_file', filename=author.profile_picture) }}" alt="{{ msg.username }}" class="post-avatar">
+                        <img src="{% url 'uploaded_file' filename=author.profile_picture %}" alt="{{ msg.username }}" class="post-avatar">
                     {% else %}
-                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username[0].upper() }}</span>
+                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username|slice:":1"|upper }}</span>
                     {% endif %}
+                    {% endwith %}
                     <span class="author-meta">
                         <strong class="author-name">{{ msg.username }}</strong>
-                        <span class="post-timestamp">{{ msg.timestamp.strftime('%B %d, %Y, at %H:%M') }}</span>
+                        <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
                     </span>
                 </a>
 
-                {% if msg.username == session['username'] %}
+                {% if msg.username == request.user.username %}
                     <div class="message-owner-actions">
-                        <a href="{{ url_for('edit_message', message_index=idx) }}" class="icon-btn" title="Edit message" aria-label="Edit message">
+                        <a href="{% url 'edit_message' message_index=idx %}" class="icon-btn" title="Edit message" aria-label="Edit message">
                             <i class="fas fa-pen" aria-hidden="true"></i>
                         </a>
-                        <form method="POST" action="{{ url_for('delete_message', message_index=idx) }}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                        <form method="POST" action="{% url 'delete_message' message_index=idx %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                            {% csrf_token %}
                             <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
                                 <i class="fas fa-trash" aria-hidden="true"></i>
                             </button>
@@ -49,28 +52,30 @@
                 {% endif %}
             </header>
 
-            <div class="message-body">{{ msg.message | nl2br | hashtag_links }}</div>
+            <div class="message-body">{{ msg.message|nl2br|hashtag_links }}</div>
 
             {% if msg.image_filenames %}
                 <div class="message-image">
                     {% for img in msg.image_filenames %}
-                        <img src="{{ url_for('static', filename='uploads/' + img) }}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
+                        <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
                     {% endfor %}
                 </div>
             {% endif %}
 
             <footer class="post-meta">
-                <form action="{{ url_for('like_message', message_index=idx) }}" method="post">
-                    <button type="submit" class="btn btn-sm {% if idx in session.get('liked_messages', []) %}btn-success{% else %}btn-outline-success{% endif %}">
+                <form action="{% url 'like_message' message_index=idx %}" method="post">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm {% if request.user.username in msg.liked_by %}btn-success{% else %}btn-outline-success{% endif %}">
                         <i class="fas fa-heart" aria-hidden="true"></i>
                         <span>{{ msg.likes }}</span>
                         <span class="sr-only">likes</span>
                     </button>
                 </form>
 
-                <a href="{{ url_for('profile', username=msg.username) }}">View profile</a>
+                <a href="{% url 'profile' username=msg.username %}">View profile</a>
 
-                <form method="POST" action="{{ url_for('unfavorite_message', message_index=idx) }}?source=favorites">
+                <form method="POST" action="{% url 'unfavorite_message' message_index=idx %}?source=favorites">
+                    {% csrf_token %}
                     <button type="submit" class="favorite-btn favorited">
                         <i class="fas fa-star" aria-hidden="true"></i> Remove from favorites
                     </button>
@@ -80,15 +85,15 @@
             {% if msg.replies %}
                 <div class="replies" aria-label="Replies">
                     {% for reply in msg.replies %}
-                        {% set reply_author = reply.split(': ', 1)[0] if ': ' in reply else '' %}
                         <div class="reply">
-                            {{ reply | nl2br | hashtag_links }}
-                            {% if reply_author == session['username'] %}
+                            {{ reply.display|nl2br|hashtag_links }}
+                            {% if reply.author == request.user.username %}
                                 <div class="reply-actions">
-                                    <a href="{{ url_for('edit_reply', message_index=idx, reply_index=loop.index0) }}">
+                                    <a href="{% url 'edit_reply' message_index=idx reply_index=reply.index %}">
                                         <i class="fas fa-pen" aria-hidden="true"></i> Edit
                                     </a>
-                                    <form method="POST" action="{{ url_for('delete_reply', message_index=idx, reply_index=loop.index0) }}" onsubmit="return confirm('Delete this reply?');">
+                                    <form method="POST" action="{% url 'delete_reply' message_index=idx reply_index=reply.index %}" onsubmit="return confirm('Delete this reply?');">
+                                        {% csrf_token %}
                                         <button type="submit">
                                             <i class="fas fa-trash" aria-hidden="true"></i> Delete
                                         </button>
@@ -100,7 +105,8 @@
                 </div>
             {% endif %}
 
-            <form method="POST" action="{{ url_for('reply', message_index=idx) }}" class="reply-form">
+            <form method="POST" action="{% url 'reply' message_index=idx %}" class="reply-form">
+                {% csrf_token %}
                 <div class="input-group">
                     <label class="sr-only" for="reply-{{ idx }}">Write a reply</label>
                     <input type="text" id="reply-{{ idx }}" name="reply" placeholder="Write a reply..." required>
@@ -108,13 +114,15 @@
                 </div>
             </form>
         </article>
+        {% endwith %}
+        {% endwith %}
     {% endfor %}
 {% else %}
     <div class="empty-state">
         <i class="far fa-star" aria-hidden="true"></i>
         <h3>No favorites yet</h3>
         <p>Star posts from your feed and they'll be saved here for later.</p>
-        <a href="{{ url_for('home') }}" class="btn btn-primary">Browse the feed</a>
+        <a href="{% url 'home' %}" class="btn btn-primary">Browse the feed</a>
     </div>
 {% endif %}
 {% endblock %}

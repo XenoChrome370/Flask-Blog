@@ -1,4 +1,4 @@
-{% set is_logged_in = 'username' in session %}
+{% load static blog_extras %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,20 +6,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#0b1120">
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-    <link rel="icon" href="{{ url_for('static', filename='icon.png') }}" type="image/png">
-    <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}" type="image/ico">
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+    <link rel="icon" href="{% static 'icon.png' %}" type="image/png">
+    <link rel="shortcut icon" href="{% static 'favicon.ico' %}" type="image/ico">
     <title>{% block title %}Message Board{% endblock %}</title>
     {% block head %}{% endblock %}
 </head>
 <body class="{% if is_logged_in %}has-nav{% endif %}">
     <header class="topbar">
         <div class="topbar-inner">
-            <a class="logo" href="{{ url_for('home') }}" aria-label="Message Board — home">
+            <a class="logo" href="{% url 'home' %}" aria-label="Message Board — home">
                 <span class="logo-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
                 <span class="logo-text">
                     Message Board
@@ -29,42 +30,40 @@
             <nav class="top-nav" aria-label="Account">
                 {% if is_logged_in %}
                     <span class="welcome">
-                        <span class="welcome-avatar" aria-hidden="true">{{ session['username'][0]|upper }}</span>
-                        <span class="welcome-text">Hey, <strong>{{ session['username'] }}</strong></span>
+                        <span class="welcome-avatar" aria-hidden="true">{{ request.user.username|slice:":1"|upper }}</span>
+                        <span class="welcome-text">Hey, <strong>{{ request.user.username }}</strong></span>
                     </span>
-                    <a href="{{ url_for('logout') }}" id="logout" class="btn btn-ghost">
+                    <a href="{% url 'logout' %}" id="logout" class="btn btn-ghost">
                         <i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i>
                         <span>Logout</span>
                     </a>
                 {% else %}
-                    <a href="{{ url_for('login') }}" id="login" class="btn btn-ghost">Login</a>
-                    <a href="{{ url_for('signup') }}" id="signup" class="btn btn-primary">Sign Up</a>
+                    <a href="{% url 'login' %}" id="login" class="btn btn-ghost">Login</a>
+                    <a href="{% url 'signup' %}" id="signup" class="btn btn-primary">Sign Up</a>
                 {% endif %}
             </nav>
         </div>
     </header>
 
     <main class="page {% block page_class %}{% endblock %}">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flashes" role="status" aria-live="polite">
-                    {% for category, message in messages %}
-                        <div class="flash {{ category }}">
-                            {% if category == 'success' %}
-                                <i class="fas fa-circle-check" aria-hidden="true"></i>
-                            {% elif category == 'error' %}
-                                <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
-                            {% elif category == 'warning' %}
-                                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                            {% else %}
-                                <i class="fas fa-circle-info" aria-hidden="true"></i>
-                            {% endif %}
-                            <span>{{ message }}</span>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
+        {% if messages %}
+            <div class="flashes" role="status" aria-live="polite">
+                {% for message in messages %}
+                    <div class="flash {{ message.tags }}">
+                        {% if 'success' in message.tags %}
+                            <i class="fas fa-circle-check" aria-hidden="true"></i>
+                        {% elif 'error' in message.tags %}
+                            <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+                        {% elif 'warning' in message.tags %}
+                            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                        {% else %}
+                            <i class="fas fa-circle-info" aria-hidden="true"></i>
+                        {% endif %}
+                        <span>{{ message }}</span>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
 
         {% block content %}{% endblock %}
     </main>
@@ -77,7 +76,7 @@
         {% include 'navbar.html' %}
     {% endif %}
 
-    <script src="{{ url_for('static', filename='js/password_toggle.js') }}?v=2"></script>
+    <script src="{% static 'js/password_toggle.js' %}?v=2"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

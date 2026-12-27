@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}Admin Private Messages | Message Board{% endblock %}
 
@@ -10,23 +11,23 @@
         <p class="page-subtitle">All private messages. Delete any private message.</p>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('admin_panel') }}" class="btn btn-ghost">
+        <a href="{% url 'admin_panel' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Admin
         </a>
     </div>
 </div>
 
 <nav class="admin-tabs" aria-label="Admin sections">
-    <a href="{{ url_for('admin_panel') }}" class="btn btn-outline">
+    <a href="{% url 'admin_panel' %}" class="btn btn-outline">
         <i class="fas fa-users" aria-hidden="true"></i> Users
     </a>
-    <a href="{{ url_for('admin_messages') }}" class="btn btn-outline">
+    <a href="{% url 'admin_messages' %}" class="btn btn-outline">
         <i class="fas fa-comments" aria-hidden="true"></i> Messages
     </a>
-    <a href="{{ url_for('admin_private_messages') }}" class="btn btn-outline" aria-current="page">
+    <a href="{% url 'admin_private_messages' %}" class="btn btn-outline" aria-current="page">
         <i class="fas fa-envelope" aria-hidden="true"></i> Private Messages
     </a>
-    <a href="{{ url_for('admin_logout') }}" class="btn btn-ghost">
+    <a href="{% url 'admin_logout' %}" class="btn btn-ghost">
         <i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i> Admin Logout
     </a>
 </nav>
@@ -43,30 +44,31 @@
             </tr>
         </thead>
         <tbody>
-            {% for idx, pm in private_messages|reverse %}
+            {% for idx, pm in private_messages reversed %}
                 <tr>
                     <td>{{ idx }}</td>
                     <td><strong>{{ pm.sender }}</strong></td>
                     <td>{{ pm.receiver }}</td>
                     <td>
-                        <div class="pm-admin-message">{{ pm.message | nl2br }}</div>
+                        <div class="pm-admin-message">{{ pm.message|nl2br }}</div>
                         {% if pm.images %}
                             <div class="pm-admin-images">
                                 {% for img in pm.images %}
-                                    <img src="{{ url_for('uploaded_file', filename=img) }}" alt="Private message image" loading="lazy">
+                                    <img src="{% url 'uploaded_file' filename=img %}" alt="Private message image" loading="lazy">
                                 {% endfor %}
                             </div>
                         {% endif %}
                     </td>
                     <td>
-                        <form method="POST" action="{{ url_for('admin_delete_private', pm_index=idx) }}">
+                        <form method="POST" action="{% url 'admin_delete_private' pm_index=idx %}">
+                            {% csrf_token %}
                             <button type="submit" class="admin-delete-btn" onclick="return confirm('Delete private message #{{ idx }}?')">
                                 <i class="fas fa-trash" aria-hidden="true"></i> Delete
                             </button>
                         </form>
                     </td>
                 </tr>
-            {% else %}
+            {% empty %}
                 <tr>
                     <td colspan="5" style="text-align:center; padding: 28px;">No private messages.</td>
                 </tr>

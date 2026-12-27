@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}{{ username }}'s Profile | Message Board{% endblock %}
 
@@ -9,36 +10,37 @@
         <h1>{{ username }}'s Profile</h1>
     </div>
     <div class="toolbar">
-        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+        <a href="{% url 'home' %}" class="btn btn-ghost">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
         </a>
     </div>
 </div>
 
+{% with profile_owner=users|lookup:username %}
 <section class="profile-hero card">
     <div class="profile-pic-section">
         {% if profile_image %}
             <img src="{{ profile_image }}" alt="{{ username }}" class="profile-picture-lg">
         {% else %}
-            <div class="profile-picture-placeholder" aria-hidden="true">{{ username[0].upper() }}</div>
+            <div class="profile-picture-placeholder" aria-hidden="true">{{ username|slice:":1"|upper }}</div>
         {% endif %}
     </div>
     <div class="profile-info">
         <h1>{{ username }}</h1>
-        {% if users.get(username) and users[username].bio %}
-            <p class="profile-bio">{{ users[username].bio }}</p>
+        {% if profile_owner and profile_owner.bio %}
+            <p class="profile-bio">{{ profile_owner.bio }}</p>
         {% endif %}
         <div class="profile-stats">
             <div class="stat-box">
-                <span class="stat-number">{{ messages|length }}</span>
+                <span class="stat-number">{{ posts|length }}</span>
                 <span class="stat-label">Posts</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ users[username].followers|length }}</span>
+                <span class="stat-number">{% if profile_owner %}{{ profile_owner.followers|length }}{% else %}0{% endif %}</span>
                 <span class="stat-label">Followers</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ users[username].following|length }}</span>
+                <span class="stat-number">{% if profile_owner %}{{ profile_owner.following|length }}{% else %}0{% endif %}</span>
                 <span class="stat-label">Following</span>
             </div>
         </div>
@@ -49,12 +51,12 @@
     <div class="follow-card">
         <h3>
             <i class="fas fa-user-plus" aria-hidden="true"></i>
-            Followers <span>({{ users[username].followers|length }})</span>
+            Followers <span>({% if profile_owner %}{{ profile_owner.followers|length }}{% else %}0{% endif %})</span>
         </h3>
-        {% if users[username].followers %}
+        {% if profile_owner and profile_owner.followers %}
             <div class="profile-follow-list">
-                {% for follower in users[username].followers %}
-                    <a href="{{ url_for('profile', username=follower) }}">{{ follower }}</a>
+                {% for follower in profile_owner.followers %}
+                    <a href="{% url 'profile' username=follower %}">{{ follower }}</a>
                 {% endfor %}
             </div>
         {% else %}
@@ -65,12 +67,12 @@
     <div class="follow-card">
         <h3>
             <i class="fas fa-user-group" aria-hidden="true"></i>
-            Following <span>({{ users[username].following|length }})</span>
+            Following <span>({% if profile_owner %}{{ profile_owner.following|length }}{% else %}0{% endif %})</span>
         </h3>
-        {% if users[username].following %}
+        {% if profile_owner and profile_owner.following %}
             <div class="profile-follow-list">
-                {% for following in users[username].following %}
-                    <a href="{{ url_for('profile', username=following) }}">{{ following }}</a>
+                {% for following in profile_owner.following %}
+                    <a href="{% url 'profile' username=following %}">{{ following }}</a>
                 {% endfor %}
             </div>
         {% else %}
@@ -78,74 +80,80 @@
         {% endif %}
     </div>
 </div>
+{% endwith %}
 
 <div class="section-head">
     <h2>Posts by {{ username }}</h2>
-    {% if messages %}
-        <span class="count-pill">{{ messages|length }} post{{ 's' if messages|length != 1 else '' }}</span>
+    {% if posts %}
+        <span class="count-pill">{{ posts|length }} post{% if posts|length != 1 %}s{% endif %}</span>
     {% endif %}
 </div>
 
-{% if messages %}
-    {% for msg in messages %}
+{% if posts %}
+    {% for msg in posts %}
         <article class="message">
             <header class="message-header">
-                <a class="message-author" href="{{ url_for('profile', username=msg.username) }}">
-                    {% set author = users.get(msg.username) %}
+                <a class="message-author" href="{% url 'profile' username=msg.username %}">
+                    {% with author=users|lookup:msg.username %}
                     {% if author and author.profile_picture %}
-                        <img src="{{ url_for('uploaded_file', filename=author.profile_picture) }}" alt="{{ msg.username }}" class="post-avatar">
+                        <img src="{% url 'uploaded_file' filename=author.profile_picture %}" alt="{{ msg.username }}" class="post-avatar">
                     {% else %}
-                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username[0].upper() }}</span>
+                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username|slice:":1"|upper }}</span>
                     {% endif %}
+                    {% endwith %}
                     <span class="author-meta">
                         <strong class="author-name">{{ msg.username }}</strong>
-                        <span class="post-timestamp">{{ msg.timestamp.strftime('%B %d, %Y, at %H:%M') }}</span>
+                        <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
                     </span>
                 </a>
             </header>
 
-            <div class="message-body">{{ msg.message | nl2br | hashtag_links }}</div>
+            <div class="message-body">{{ msg.message|nl2br|hashtag_links }}</div>
 
             {% if msg.image_filenames %}
                 <div class="message-image">
                     {% for img in msg.image_filenames %}
-                        <img src="{{ url_for('static', filename='uploads/' + img) }}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
+                        <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
                     {% endfor %}
                 </div>
             {% endif %}
 
             <footer class="post-meta">
-                <form action="{{ url_for('like_message', message_index=loop.index0) }}" method="post">
-                    <button type="submit" class="btn btn-sm {% if loop.index0 in session.get('liked_messages', []) %}btn-success{% else %}btn-outline-success{% endif %}">
+                <form action="{% url 'like_message' message_index=msg.id %}" method="post">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm {% if request.user.is_authenticated and request.user.username in msg.liked_by %}btn-success{% else %}btn-outline-success{% endif %}">
                         <i class="fas fa-heart" aria-hidden="true"></i>
                         <span>{{ msg.likes }}</span>
                         <span class="sr-only">likes</span>
                     </button>
                 </form>
 
-                <a href="{{ url_for('profile', username=msg.username) }}">View profile</a>
+                <a href="{% url 'profile' username=msg.username %}">View profile</a>
 
-                {# Determine global index of this message in the full messages list #}
-                {% set global_index = messages.index(msg) if msg in messages else None %}
-                {% if global_index is not none %}
-                    {% if global_index in users[session['username']].favorites %}
-                        <form method="POST" action="{{ url_for('unfavorite_message', message_index=global_index) }}">
+                {% if request.user.is_authenticated %}
+                    {% with current=users|lookup:request.user.username %}
+                    {% if msg.id in current.favorites %}
+                        <form method="POST" action="{% url 'unfavorite_message' message_index=msg.id %}">
+                            {% csrf_token %}
                             <button type="submit" class="favorite-btn favorited">
                                 <i class="fas fa-star" aria-hidden="true"></i> Saved
                             </button>
                         </form>
                     {% else %}
-                        <form method="POST" action="{{ url_for('favorite_message', message_index=global_index) }}">
+                        <form method="POST" action="{% url 'favorite_message' message_index=msg.id %}">
+                            {% csrf_token %}
                             <button type="submit" class="favorite-btn">
                                 <i class="far fa-star" aria-hidden="true"></i> Save
                             </button>
                         </form>
                     {% endif %}
-                    {% if msg.username == session['username'] %}
-                        <a href="{{ url_for('edit_message', message_index=global_index) }}" class="edit-btn">
+                    {% endwith %}
+                    {% if msg.username == request.user.username %}
+                        <a href="{% url 'edit_message' message_index=msg.id %}" class="edit-btn">
                             <i class="fas fa-pen" aria-hidden="true"></i> Edit
                         </a>
-                        <form method="POST" action="{{ url_for('delete_message', message_index=global_index) }}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                        <form method="POST" action="{% url 'delete_message' message_index=msg.id %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                            {% csrf_token %}
                             <button type="submit" class="delete-btn">
                                 <i class="fas fa-trash" aria-hidden="true"></i> Delete
                             </button>
