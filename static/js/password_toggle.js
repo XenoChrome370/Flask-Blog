@@ -1,26 +1,21 @@
-document.addEventListener('DOMContentLoaded', function() {
-    var togglePasswordButtons = document.querySelectorAll('.toggle-password');
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.toggle-password').forEach(function (button) {
+        button.addEventListener('click', function () {
+            const wrap = button.closest('.password-wrap') || button.parentElement;
+            const input = wrap ? wrap.querySelector('input') : null;
+            if (!input) return;
 
-    togglePasswordButtons.forEach(function(button) {
-        button.addEventListener('click', function() {
-            var inputId = this.previousElementSibling.id; // Get the input ID from the previous sibling
-            togglePassword(inputId, this);
+            const icon = button.querySelector('i');
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+
+            if (icon) {
+                icon.classList.toggle('fa-eye', !show);
+                icon.classList.toggle('fa-eye-slash', show);
+            }
+
+            button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            button.setAttribute('aria-pressed', show ? 'true' : 'false');
         });
     });
-
-    function togglePassword(inputId, button) {
-        console.log("togglePassword called for inputId: " + inputId);
-        var passwordInput = document.getElementById(inputId);
-        var icon = document.getElementById('togglePassword');
-
-        if (passwordInput.type === "password") {
-            passwordInput.type = "text";
-            icon.classList.remove("fa-eye");
-            icon.classList.add("fa-eye-slash");
-        } else {
-            passwordInput.type = "password";
-            icon.classList.remove("fa-eye-slash");
-            icon.classList.add("fa-eye");
-        }
-    }
 });

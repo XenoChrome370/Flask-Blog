@@ -1,70 +1,54 @@
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     const userSearchInput = document.getElementById('userSearchInput');
     const userList = document.getElementById('userList');
     const selectedReceiver = document.getElementById('selectedReceiver');
     const selectedUsername = document.getElementById('selectedUsername');
     const clearSearch = document.getElementById('clearSearch');
+
+    if (!userSearchInput || !userList || !selectedReceiver || !selectedUsername) return;
+
     let selectedUser = null;
 
-    // Function to update the selected user display
     function updateSelectedUserDisplay() {
-        if (selectedUser) {
-            selectedUsername.textContent = "Selected: " + selectedUser;
-        } else {
-            selectedUsername.textContent = "";
-        }
+        selectedUsername.textContent = selectedUser ? 'To: ' + selectedUser : '';
     }
 
-    // Add click listeners to user items
-    userList.addEventListener('click', function(event) {
-        if (event.target.classList.contains('userItem')) {
-            // Remove 'selected' class from previously selected item
-            if (selectedUser) {
-                const prevSelected = userList.querySelector('.userItem.selected');
-                if (prevSelected) {
-                    prevSelected.classList.remove('selected');
-                }
-            }
+    userList.addEventListener('click', function (event) {
+        const item = event.target.closest('.userItem');
+        if (!item || !userList.contains(item)) return;
 
-            // Set the selected user
-            selectedUser = event.target.dataset.username;
-            selectedReceiver.value = selectedUser;
-
-            // Add 'selected' class to the clicked item
-            event.target.classList.add('selected');
-
-            // Update the display
-            updateSelectedUserDisplay();
+        const prevSelected = userList.querySelector('.userItem.selected');
+        if (prevSelected) {
+            prevSelected.classList.remove('selected');
+            prevSelected.setAttribute('aria-selected', 'false');
         }
+
+        selectedUser = item.dataset.username;
+        selectedReceiver.value = selectedUser;
+        item.classList.add('selected');
+        item.setAttribute('aria-selected', 'true');
+        updateSelectedUserDisplay();
     });
 
-    // Add input listener to search input
-    userSearchInput.addEventListener('input', function() {
+    userSearchInput.addEventListener('input', function () {
         const searchTerm = this.value.toLowerCase();
-        const userItems = userList.querySelectorAll('.userItem');
-
-        userItems.forEach(userItem => {
+        userList.querySelectorAll('.userItem').forEach(function (userItem) {
             const username = userItem.dataset.username.toLowerCase();
-            if (username.includes(searchTerm)) {
-                userItem.style.display = ''; // Use '' to reset display property
-            } else {
-                userItem.style.display = 'none';
-            }
+            userItem.style.display = username.includes(searchTerm) ? '' : 'none';
         });
     });
 
-    // Ensure all users are visible on initial load
-    const userItems = userList.querySelectorAll('.userItem');
-    userItems.forEach(userItem => {
-        userItem.style.display = ''; // Make sure all are visible initially
+    userList.querySelectorAll('.userItem').forEach(function (userItem) {
+        userItem.style.display = '';
     });
 
-    // Add click listener to clear search button
-    clearSearch.addEventListener('click', function() {
-        userSearchInput.value = ''; // Clear the search input
-        const userItems = userList.querySelectorAll('.userItem');
-        userItems.forEach(userItem => {
-            userItem.style.display = ''; // Show all users
+    if (clearSearch) {
+        clearSearch.addEventListener('click', function () {
+            userSearchInput.value = '';
+            userList.querySelectorAll('.userItem').forEach(function (userItem) {
+                userItem.style.display = '';
+            });
+            userSearchInput.focus();
         });
-    });
+    }
 });

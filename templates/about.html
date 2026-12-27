@@ -3,22 +3,66 @@
 {% block title %}About | Message Board{% endblock %}
 
 {% block content %}
-    <h2>About This Application</h2>
-    <p>Welcome to <strong>Message Board</strong>, a user-friendly web application built with Flask. This platform allows users to:</p>
-    <ul>
-        <li>✅ Sign up and log in securely</li>
-        <li>✅ Post messages and share thoughts</li>
-        <li>✅ Like or unlike messages to show appreciation</li>
-        <li>✅ Reply to messages and engage in discussions</li>
-    </ul>
-    <p>Designed for simplicity and ease of use, this message board is a place where users can express themselves, connect with others, and engage in meaningful conversations.</p>
+<div class="page-head">
+    <div class="page-head-main">
+        <p class="eyebrow">About</p>
+        <h1>About This Application</h1>
+        <p class="page-subtitle">A simple, friendly space for open conversations.</p>
+    </div>
+    <div class="toolbar">
+        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
+        </a>
+    </div>
+</div>
 
-    <h3>Why This Project?</h3>
-    <p>The goal of this project is to create a simple and effective communication platform. Whether you're here to share ideas, seek advice, or just chat, this message board provides a space for open discussions. As the project evolves, new features may be introduced to enhance user experience.</p>
+<section class="about-hero card">
+    <h2>Welcome to Message Board</h2>
+    <p class="page-subtitle" style="margin-bottom: 16px;">
+        A user-friendly community platform where you can share thoughts, connect with others,
+        and join meaningful conversations. Here's what you can do:
+    </p>
 
-    <h3>About the Creator</h3>
-    <p>Hi, I'm <strong>WillliAm</strong>, an aspiring web developer passionate about building web applications and exploring new technologies. This project is part of my learning journey, and I’m constantly working on improving it.</p>
-    <p>If you have suggestions, feedback, or just want to say hi, feel free to reach out!</p>
+    <div class="feature-grid">
+        <div class="feature-card">
+            <i class="fas fa-user-shield" aria-hidden="true"></i>
+            <h3>Accounts &amp; privacy</h3>
+            <p>Sign up and log in securely with hashed passwords and private messaging.</p>
+        </div>
+        <div class="feature-card">
+            <i class="fas fa-pen-to-square" aria-hidden="true"></i>
+            <h3>Post &amp; share</h3>
+            <p>Publish messages, attach images, mention friends, and follow hashtags.</p>
+        </div>
+        <div class="feature-card">
+            <i class="fas fa-heart" aria-hidden="true"></i>
+            <h3>React &amp; save</h3>
+            <p>Like messages to show appreciation and star favorites to revisit them later.</p>
+        </div>
+        <div class="feature-card">
+            <i class="fas fa-comments" aria-hidden="true"></i>
+            <h3>Discuss</h3>
+            <p>Reply to posts, edit your replies, and keep the conversation going.</p>
+        </div>
+    </div>
+</section>
 
-    <a href="{{ url_for('home') }}" class="button-like">Back to Home</a>
+<div class="card about-hero">
+    <div class="prose">
+        <h2>Why this project?</h2>
+        <p>
+            The goal is to create a simple and effective communication platform. Whether you're here
+            to share ideas, seek advice, or just chat, this message board provides a space for open
+            discussions. As the project evolves, new features are added to improve the experience.
+        </p>
+
+        <h2>About the creator</h2>
+        <p>
+            Hi, I'm <strong>William</strong>, an aspiring web developer passionate about building web
+            applications and exploring new technologies. This project is part of my learning journey,
+            and I'm constantly working on improving it.
+        </p>
+        <p>If you have suggestions, feedback, or just want to say hi, feel free to reach out!</p>
+    </div>
+</div>
 {% endblock %}

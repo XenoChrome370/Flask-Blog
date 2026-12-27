@@ -1,15 +1,33 @@
 {% extends "base.html" %}
 
 {% block title %}Admin Login | Message Board{% endblock %}
+{% block page_class %}page-auth{% endblock %}
 
 {% block content %}
-<main>
-    <h2>Admin Access</h2>
-    <p>Enter the admin password to continue.</p>
-    <form method="POST" action="{{ url_for('admin_panel') }}">
-        <input type="password" name="admin_password" placeholder="Admin password" required>
-        <button type="submit">Enter</button>
+<div class="auth-card card">
+    <div class="auth-brand">
+        <span class="logo-mark" aria-hidden="true"><i class="fas fa-shield-halved"></i></span>
+    </div>
+    <h1>Admin Access</h1>
+    <p class="page-subtitle">Enter the admin password to continue.</p>
+
+    <form method="POST" action="{{ url_for('admin_panel') }}" class="form-stack">
+        <div class="field">
+            <label for="admin_password">Admin password</label>
+            <div class="password-wrap">
+                <input type="password" id="admin_password" name="admin_password" placeholder="Admin password" autocomplete="current-password" required autofocus>
+                <button type="button" class="toggle-password" aria-label="Show password">
+                    <i class="fas fa-eye" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Enter</button>
     </form>
-    <a href="{{ url_for('home') }}" class="button-like">Back to Home</a>
-</main>
+
+    <div>
+        <a href="{{ url_for('home') }}" class="auth-back">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
+        </a>
+    </div>
+</div>
 {% endblock %}

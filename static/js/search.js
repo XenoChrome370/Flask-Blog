@@ -1,68 +1,72 @@
-console.log("search.js loaded");
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     const searchBtn = document.getElementById('searchBtn');
     const searchBox = document.getElementById('searchBox');
     const searchInput = document.getElementById('searchInput');
-    let searchActive = false; // Track if search is active
+    const clearSearch = document.getElementById('clearSearch');
 
-    console.log("Search script loaded");
+    if (!searchBtn || !searchBox || !searchInput) return;
 
-    // Toggle search box and filtering when clicking the search button
-    searchBtn.addEventListener('click', function() {
-        console.log("Search button clicked");
-        searchActive = !searchActive; // Toggle the search state
+    let searchActive = false;
 
-        if (searchActive) {
-            searchBox.style.display = 'block';
-            searchInput.focus();
-            applyFilter(); // Apply the filter if search is active
-        } else {
-            searchBox.style.display = 'none';
-            searchInput.value = ''; // Clear the search input
-            removeFilter(); // Remove the filter if search is not active
-        }
-    });
-
-    // Function to apply the filter
     function applyFilter() {
-        const searchTerm = searchInput.value.toLowerCase();
-        const messages = document.querySelectorAll('.message');
-
-        console.log("Applying filter with term:", searchTerm);
-
-        messages.forEach(message => {
-            const messageText = message.textContent.toLowerCase();
-            console.log("Message text:", messageText);
-            if (messageText.includes(searchTerm)) {
-                message.classList.remove('hidden');
-            } else {
-                message.classList.add('hidden');
-            }
+        const searchTerm = searchInput.value.toLowerCase().trim();
+        document.querySelectorAll('.message').forEach(function (message) {
+            const matches = searchTerm === '' || message.textContent.toLowerCase().includes(searchTerm);
+            message.classList.toggle('hidden', !matches);
         });
     }
 
-    // Function to remove the filter
     function removeFilter() {
-        const messages = document.querySelectorAll('.message');
-        messages.forEach(message => {
-            message.classList.remove('hidden'); // Show all messages
+        document.querySelectorAll('.message').forEach(function (message) {
+            message.classList.remove('hidden');
         });
-        console.log("Filter removed");
     }
 
-    // Search functionality (live filtering)
-    searchInput.addEventListener('input', function() {
+    function openSearch() {
+        searchActive = true;
+        searchBox.style.display = 'block';
+        searchBtn.setAttribute('aria-expanded', 'true');
+        searchInput.focus();
+        applyFilter();
+    }
+
+    function closeSearch() {
+        searchActive = false;
+        searchBox.style.display = 'none';
+        searchBtn.setAttribute('aria-expanded', 'false');
+        searchInput.value = '';
+        removeFilter();
+    }
+
+    searchBtn.addEventListener('click', function () {
         if (searchActive) {
-            applyFilter(); // Apply the filter as the user types
+            closeSearch();
+        } else {
+            openSearch();
         }
     });
+
+    searchInput.addEventListener('input', function () {
+        if (searchActive) applyFilter();
+    });
+
+    if (clearSearch) {
+        clearSearch.addEventListener('click', function () {
+            searchInput.value = '';
+            searchInput.focus();
+            applyFilter();
+        });
+    }
 
     // Close search box when clicking outside
-    document.addEventListener('click', function(event) {
-        if (!searchBtn.contains(event.target) && !searchBox.contains(event.target)) {
-            searchBox.style.display = 'none';
-            searchActive = false; // Deactivate search
-            removeFilter(); // Show all messages
+    document.addEventListener('click', function (event) {
+        if (searchActive && !searchBtn.contains(event.target) && !searchBox.contains(event.target)) {
+            closeSearch();
         }
     });
-}); 
+
+    // Close on Escape
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && searchActive) closeSearch();
+    });
+});

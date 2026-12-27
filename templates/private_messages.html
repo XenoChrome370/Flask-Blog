@@ -3,64 +3,103 @@
 {% block title %}Private Messages | Message Board{% endblock %}
 
 {% block content %}
-    <h2>Private Messages</h2>
+<div class="page-head">
+    <div class="page-head-main">
+        <p class="eyebrow">Inbox</p>
+        <h1>Private Messages</h1>
+        <p class="page-subtitle">One-to-one conversations, delivered in real time.</p>
+    </div>
+    <div class="toolbar">
+        <a href="{{ url_for('home') }}" class="btn btn-ghost">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
+        </a>
+    </div>
+</div>
 
-    <p><a href="{{ url_for('home') }}" class="button-like">Back to Home</a></p>
-
-    <h3>Send a Message</h3>
+<section class="pm-composer card" aria-labelledby="pmComposeTitle">
+    <h2 id="pmComposeTitle"><i class="fas fa-pen-to-square" aria-hidden="true"></i> Send a message</h2>
     <form id="pmForm" method="POST" action="{{ url_for('private_messages') }}" enctype="multipart/form-data">
-        <label for="receiver">To:</label>
-        <input type="text" id="userSearchInput" placeholder="Search users...">
-        <div id="userList">
-            {% for user in users %}
-                <div class="userItem" data-username="{{ user }}">{{ user }}</div>
-            {% endfor %}
+        <div class="field">
+            <label for="userSearchInput">To</label>
+            <div class="user-picker">
+                <div class="user-picker-search">
+                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                    <input type="text" id="userSearchInput" placeholder="Search users..." autocomplete="off">
+                    <button type="button" id="clearSearch" class="search-clear" aria-label="Clear user search">
+                        <i class="fas fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div id="userList" class="user-list" role="listbox" aria-label="Users">
+                    {% for user in users %}
+                        <button type="button" class="userItem" data-username="{{ user }}" role="option">{{ user }}</button>
+                    {% endfor %}
+                </div>
+                <div class="selected-user">
+                    <span id="selectedUsername"></span>
+                    <input type="hidden" id="selectedReceiver" name="receiver" required>
+                </div>
+            </div>
         </div>
-        <input type="hidden" id="selectedReceiver" name="receiver" required>
-        <span id="selectedUsername"></span><br><br>
 
-        <label for="message">Message:</label><br>
-        <textarea name="message" id="pmMessage" rows="4" cols="50" required></textarea><br><br>
+        <div class="field">
+            <label for="pmMessage">Message</label>
+            <textarea name="message" id="pmMessage" rows="4" required placeholder="Write your message..."></textarea>
+        </div>
 
-        <label for="pm_images">Attach images (optional):</label><br>
-        <input type="file" id="pm_images" name="pm_images" accept="image/*" multiple><br><br>
+        <div class="field">
+            <label for="pm_images">Attach images (optional)</label>
+            <input type="file" id="pm_images" name="pm_images" accept="image/*" multiple>
+        </div>
 
-        <button type="submit" id="submitBtn">Send Message</button>
-        <span id="submitStatus"></span>
+        <div>
+            <button type="submit" id="submitBtn" class="btn btn-primary">
+                <i class="fas fa-paper-plane" aria-hidden="true"></i> Send Message
+            </button>
+            <span id="submitStatus" role="status" aria-live="polite"></span>
+        </div>
     </form>
+</section>
 
-    <h3>Your Messages</h3>
-    {% if messages %}
-        <div class="pm-container" data-username="{{ session.get('username', '') }}">
-            {% for msg in messages %}
-                <div class="pm-box {% if msg.sender == session['username'] %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
-                    <div class="pm-meta">
-                        {% if msg.sender == session['username'] %}
-                            <span class="pm-label">To:</span>
-                            <span class="pm-user">{{ msg.receiver }}</span>
-                        {% else %}
-                            <span class="pm-label">From:</span>
-                            <span class="pm-user">{{ msg.sender }}</span>
-                        {% endif %}
-                    </div>
-                    <div class="pm-body">{{ msg.message | nl2br }}</div>
-                    {% if msg.images %}
-                        <div class="pm-images">
-                            {% for img in msg.images %}
-                                <div class="message-image">
-                                    <img src="{{ url_for('uploaded_file', filename=img) }}" alt="pm image">
-                                </div>
-                            {% endfor %}
-                        </div>
+<div class="section-head">
+    <h2>Your messages</h2>
+</div>
+
+{% if messages %}
+    <div class="pm-container" data-username="{{ session.get('username', '') }}">
+        {% for msg in messages %}
+            <div class="pm-box {% if msg.sender == session['username'] %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
+                <div class="pm-meta">
+                    {% if msg.sender == session['username'] %}
+                        <span class="pm-label">To</span>
+                        <span class="pm-user">{{ msg.receiver }}</span>
+                    {% else %}
+                        <span class="pm-label">From</span>
+                        <span class="pm-user">{{ msg.sender }}</span>
                     {% endif %}
                 </div>
-            {% endfor %}
-        </div>
+                <div class="pm-body">{{ msg.message | nl2br }}</div>
+                {% if msg.images %}
+                    <div class="pm-images">
+                        {% for img in msg.images %}
+                            <div class="message-image">
+                                <img src="{{ url_for('uploaded_file', filename=img) }}" alt="Private message image" loading="lazy">
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="empty-state">
+        <i class="far fa-envelope" aria-hidden="true"></i>
+        <h3>No private messages</h3>
+        <p>Pick someone above and send the first message.</p>
+    </div>
+{% endif %}
+{% endblock %}
 
-        <script src="{{ url_for('static', filename='js/private_messages.js') }}"></script>
-        
-    {% else %}
-        <p>No private messages.</p>
-    {% endif %}
-    
+{% block scripts %}
+    <script src="{{ url_for('static', filename='js/private_message_search.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/private_messages.js') }}"></script>
 {% endblock %}
