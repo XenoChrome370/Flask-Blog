@@ -43,7 +43,7 @@
         <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" id="messageForm">
             {% csrf_token %}
             <label class="sr-only" for="messageInput">Message</label>
-            <textarea id="messageInput" name="message" required placeholder="What's on your mind?"></textarea>
+            <textarea id="messageInput" name="text" required placeholder="What's on your mind?"></textarea>
 
             <div class="composer-actions">
                 <div class="composer-tools">
@@ -65,10 +65,9 @@
                 <label for="hiddenFrom"><strong>Hide from (optional)</strong></label>
                 <input type="text" id="hideFromSearch" placeholder="Search users..." aria-label="Search users to hide from">
                 <select name="hidden_from" id="hiddenFrom" multiple size="4" aria-label="Users to hide this post from">
-                    <option value=""></option>
-                    {% for user in users %}
-                        {% if user != request.user.username %}
-                            <option value="{{ user }}">{{ user }}</option>
+                    {% for user in community_users %}
+                        {% if user.pk != request.user.pk %}
+                            <option value="{{ user.pk }}">{{ user.username }}</option>
                         {% endif %}
                     {% endfor %}
                 </select>
@@ -77,8 +76,8 @@
 
             <div id="mentionList" class="mention-list" style="display: none;" role="listbox" aria-label="Mention suggestions">
                 <div class="mentionItem" data-username="all">All Users</div>
-                {% for user in users %}
-                    <div class="mentionItem" data-username="{{ user }}">{{ user }}</div>
+                {% for user in community_users %}
+                    <div class="mentionItem" data-username="{{ user.username }}">{{ user.username }}</div>
                 {% endfor %}
             </div>
         </form>
@@ -86,39 +85,36 @@
 
     <div class="section-head">
         <h2 id="feedTitle">Latest posts</h2>
-        {% if messages_with_indices %}
-            <span class="count-pill">{{ messages_with_indices|length }} post{% if messages_with_indices|length != 1 %}s{% endif %}</span>
+        {% if messages_list %}
+            <span class="count-pill">{{ messages_list|length }} post{% if messages_list|length != 1 %}s{% endif %}</span>
         {% endif %}
     </div>
 
     <section class="feed" aria-labelledby="feedTitle">
-        {% if messages_with_indices %}
-            {% for item in messages_with_indices %}
-                {% with msg=item.message message_index=item.index %}
-                {% with current_username_lower=request.user.username|lower message_lower=msg.message|lower %}
+        {% if messages_list %}
+            {% for msg in messages_list %}
+                {% with current_username_lower=request.user.username|lower message_lower=msg.text|lower %}
                 {% with mention_token='@'|add:current_username_lower %}
                 <article class="message {% if mention_token in message_lower or '@all' in message_lower %}mentioned{% endif %}">
                     <header class="message-header">
-                        <a class="message-author" href="{% url 'profile' username=msg.username %}">
-                            {% with author=users|lookup:msg.username %}
-                            {% if author and author.profile_picture %}
-                                <img src="{% url 'uploaded_file' filename=author.profile_picture %}" alt="{{ msg.username }}" class="post-avatar">
+                        <a class="message-author" href="{% url 'profile' username=msg.author.username %}">
+                            {% if msg.author.profile_picture %}
+                                <img src="{{ msg.author.profile_picture.url }}" alt="{{ msg.author.username }}" class="post-avatar">
                             {% else %}
-                                <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.username|slice:":1"|upper }}</span>
+                                <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.author.username|slice:":1"|upper }}</span>
                             {% endif %}
-                            {% endwith %}
                             <span class="author-meta">
-                                <strong class="author-name">{{ msg.username }}</strong>
+                                <strong class="author-name">{{ msg.author.username }}</strong>
                                 <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
                             </span>
                         </a>
 
-                        {% if msg.username == request.user.username %}
+                        {% if msg.author_id == request.user.id %}
                             <div class="message-owner-actions">
-                                <a href="{% url 'edit_message' message_index=message_index %}" class="icon-btn" title="Edit message" aria-label="Edit message">
+                                <a href="{% url 'edit_message' pk=msg.pk %}" class="icon-btn" title="Edit message" aria-label="Edit message">
                                     <i class="fas fa-pen" aria-hidden="true"></i>
                                 </a>
-                                <form method="POST" action="{% url 'delete_message' message_index=message_index %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                                <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
                                     {% csrf_token %}
                                     <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
                                         <i class="fas fa-trash" aria-hidden="true"></i>
@@ -128,65 +124,63 @@
                         {% endif %}
                     </header>
 
-                    <div class="message-body">{{ msg.message|nl2br|hashtag_links }}</div>
+                    <div class="message-body">{{ msg.text|nl2br|hashtag_links }}</div>
 
-                    {% if msg.image_filenames %}
+                    {% if msg.images.all %}
                         <div class="message-image">
-                            {% for img in msg.image_filenames %}
-                                <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post by {{ msg.username }}" loading="lazy">
+                            {% for img in msg.images.all %}
+                                <img src="{{ img.image.url }}" alt="Image attached to post by {{ msg.author.username }}" loading="lazy">
                             {% endfor %}
                         </div>
                     {% endif %}
 
                     <footer class="post-meta">
-                        <form action="{% url 'like_message' message_index=message_index %}" method="post">
+                        <form action="{% url 'like_message' pk=msg.pk %}" method="post">
                             {% csrf_token %}
-                            <button type="submit" class="btn btn-sm {% if request.user.username in msg.liked_by %}btn-success{% else %}btn-outline-success{% endif %}" title="{% if msg.liked_by %}Liked by: {{ msg.liked_by|join:', ' }}{% endif %}" aria-pressed="{% if request.user.username in msg.liked_by %}true{% else %}false{% endif %}">
+                            <button type="submit" class="btn btn-sm {% if msg|liked_by_user:request.user %}btn-success{% else %}btn-outline-success{% endif %}" title="{% if msg.liked_by.all %}Liked by: {% for liker in msg.liked_by.all %}{{ liker.username }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}" aria-pressed="{% if msg|liked_by_user:request.user %}true{% else %}false{% endif %}">
                                 <i class="fas fa-heart" aria-hidden="true"></i>
-                                <span>{{ msg.likes }}</span>
+                                <span>{{ msg.liked_by.count }}</span>
                                 <span class="sr-only">likes</span>
                             </button>
                         </form>
 
-                        {% if msg.liked_by %}
+                        {% if msg.liked_by.all %}
                             <span class="likers-info">
                                 <i class="fas fa-heart" aria-hidden="true"></i>
-                                {{ msg.liked_by|join:', ' }}
+                                {% for liker in msg.liked_by.all %}{{ liker.username }}{% if not forloop.last %}, {% endif %}{% endfor %}
                             </span>
                         {% endif %}
 
-                        {% with current=users|lookup:request.user.username %}
-                        {% if message_index in current.favorites %}
-                            <form method="POST" action="{% url 'unfavorite_message' message_index=message_index %}">
+                        {% if msg|favorited_by_user:request.user %}
+                            <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}">
                                 {% csrf_token %}
                                 <button type="submit" class="favorite-btn favorited">
                                     <i class="fas fa-star" aria-hidden="true"></i> Saved
                                 </button>
                             </form>
                         {% else %}
-                            <form method="POST" action="{% url 'favorite_message' message_index=message_index %}">
+                            <form method="POST" action="{% url 'favorite_message' pk=msg.pk %}">
                                 {% csrf_token %}
                                 <button type="submit" class="favorite-btn">
                                     <i class="far fa-star" aria-hidden="true"></i> Save
                                 </button>
                             </form>
                         {% endif %}
-                        {% endwith %}
 
-                        <a href="{% url 'profile' username=msg.username %}">View profile</a>
+                        <a href="{% url 'profile' username=msg.author.username %}">View profile</a>
                     </footer>
 
-                    {% if msg.replies %}
+                    {% if msg.replies.all %}
                         <div class="replies" aria-label="Replies">
-                            {% for reply in msg.replies %}
+                            {% for reply in msg.replies.all %}
                                 <div class="reply">
-                                    {{ reply.display|nl2br|hashtag_links }}
-                                    {% if reply.author == request.user.username %}
+                                    {{ reply.author.username }}: {{ reply.text|nl2br|hashtag_links }}
+                                    {% if reply.author_id == request.user.id %}
                                         <div class="reply-actions">
-                                            <a href="{% url 'edit_reply' message_index=message_index reply_index=reply.index %}">
+                                            <a href="{% url 'edit_reply' pk=reply.pk %}">
                                                 <i class="fas fa-pen" aria-hidden="true"></i> Edit
                                             </a>
-                                            <form method="POST" action="{% url 'delete_reply' message_index=message_index reply_index=reply.index %}" onsubmit="return confirm('Delete this reply?');">
+                                            <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" onsubmit="return confirm('Delete this reply?');">
                                                 {% csrf_token %}
                                                 <button type="submit">
                                                     <i class="fas fa-trash" aria-hidden="true"></i> Delete
@@ -199,16 +193,15 @@
                         </div>
                     {% endif %}
 
-                    <form method="POST" action="{% url 'reply' message_index=message_index %}" class="reply-form">
+                    <form method="POST" action="{% url 'reply' pk=msg.pk %}" class="reply-form">
                         {% csrf_token %}
                         <div class="input-group">
-                            <label class="sr-only" for="reply-{{ message_index }}">Write a reply</label>
-                            <input type="text" id="reply-{{ message_index }}" name="reply" placeholder="Write a reply..." required>
+                            <label class="sr-only" for="reply-{{ msg.pk }}">Write a reply</label>
+                            <input type="text" id="reply-{{ msg.pk }}" name="text" placeholder="Write a reply..." required>
                             <button type="submit" class="btn btn-primary">Reply</button>
                         </div>
                     </form>
                 </article>
-                {% endwith %}
                 {% endwith %}
                 {% endwith %}
             {% endfor %}

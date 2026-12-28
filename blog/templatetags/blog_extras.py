@@ -19,18 +19,19 @@ def hashtag_links(value):
 
 
 @register.filter
-def lookup(mapping, key):
-    if mapping is None:
-        return None
-    try:
-        return mapping.get(key)
-    except AttributeError:
-        try:
-            return mapping[key]
-        except Exception:
-            return None
+def startswith(value, prefix):
+    return str(value).startswith(str(prefix))
 
 
 @register.filter
-def startswith(value, prefix):
-    return str(value).startswith(str(prefix))
+def liked_by_user(message, user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    return any(liker.pk == user.pk for liker in message.liked_by.all())
+
+
+@register.filter
+def favorited_by_user(message, user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    return any(favoriter.pk == user.pk for favoriter in message.favorited_by.all())

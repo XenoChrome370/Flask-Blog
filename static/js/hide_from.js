@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const messageForm = document.getElementById('messageForm');
     if (!messageForm) return;
 
-    const messageInput = messageForm.querySelector('textarea[name="message"]');
+    const messageInput = messageForm.querySelector('textarea[name="text"]');
     const mentionList = document.getElementById('mentionList');
     if (!messageInput || !mentionList) return;
 

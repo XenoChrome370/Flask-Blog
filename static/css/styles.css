@@ -235,6 +235,11 @@ button { cursor: pointer; }
     min-width: 0;
 }
 
+.logout-form {
+    display: inline;
+    margin: 0;
+}
+
 .welcome {
     display: inline-flex;
     align-items: center;
@@ -628,6 +633,7 @@ small {
 }
 
 .file-picker {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;

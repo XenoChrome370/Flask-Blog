@@ -19,12 +19,6 @@ db.sqlite3
 db.sqlite3-journal
 staticfiles/
 media/
-static/uploads/
-
-# Legacy Flask JSON storage
-users.json
-messages.json
-private_messages.json
 
 # Environment / secrets
 .env

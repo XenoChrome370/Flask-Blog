@@ -17,11 +17,11 @@
 
 <div class="edit-wrap">
     <section class="panel card">
-        <form method="POST" action="{% url 'edit_message' message_index=message_index %}">
+        <form method="POST" action="{% url 'edit_message' pk=message.pk %}">
             {% csrf_token %}
             <div class="field">
                 <label for="message">Message text</label>
-                <textarea name="message" id="message" required style="min-height: 180px;">{{ message.message }}</textarea>
+                <textarea name="text" id="message" required style="min-height: 180px;">{{ message.text }}</textarea>
             </div>
 
             <div class="toolbar" style="margin-top: 14px;">
@@ -35,13 +35,13 @@
 
     <section class="panel card edit-info">
         <h3>Original message info</h3>
-        <p><strong>Posted by:</strong> {{ message.username }}</p>
+        <p><strong>Posted by:</strong> {{ message.author.username }}</p>
         <p><strong>Posted on:</strong> {{ message.timestamp|date:"F d, Y" }}, at {{ message.timestamp|date:"H:i" }}</p>
-        {% if message.image_filenames %}
+        {% if message.images.all %}
             <p><strong>Images in this post:</strong></p>
             <div class="message-image">
-                {% for img in message.image_filenames %}
-                    <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post" loading="lazy" style="max-height: 180px;">
+                {% for img in message.images.all %}
+                    <img src="{{ img.image.url }}" alt="Image attached to post" loading="lazy" style="max-height: 180px;">
                 {% endfor %}
             </div>
         {% endif %}

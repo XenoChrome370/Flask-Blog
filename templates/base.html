@@ -17,7 +17,7 @@
     <title>{% block title %}Message Board{% endblock %}</title>
     {% block head %}{% endblock %}
 </head>
-<body class="{% if is_logged_in %}has-nav{% endif %}">
+<body class="{% if request.user.is_authenticated %}has-nav{% endif %}">
     <header class="topbar">
         <div class="topbar-inner">
             <a class="logo" href="{% url 'home' %}" aria-label="Message Board — home">
@@ -28,15 +28,18 @@
                 </span>
             </a>
             <nav class="top-nav" aria-label="Account">
-                {% if is_logged_in %}
+                {% if request.user.is_authenticated %}
                     <span class="welcome">
                         <span class="welcome-avatar" aria-hidden="true">{{ request.user.username|slice:":1"|upper }}</span>
                         <span class="welcome-text">Hey, <strong>{{ request.user.username }}</strong></span>
                     </span>
-                    <a href="{% url 'logout' %}" id="logout" class="btn btn-ghost">
-                        <i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i>
-                        <span>Logout</span>
-                    </a>
+                    <form method="POST" action="{% url 'logout' %}" class="logout-form">
+                        {% csrf_token %}
+                        <button type="submit" id="logout" class="btn btn-ghost">
+                            <i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i>
+                            <span>Logout</span>
+                        </button>
+                    </form>
                 {% else %}
                     <a href="{% url 'login' %}" id="login" class="btn btn-ghost">Login</a>
                     <a href="{% url 'signup' %}" id="signup" class="btn btn-primary">Sign Up</a>
@@ -72,7 +75,7 @@
         <p>Copyright &copy; 2025 William Yao. All rights reserved.</p>
     </footer>
 
-    {% if is_logged_in %}
+    {% if request.user.is_authenticated %}
         {% include 'navbar.html' %}
     {% endif %}
 

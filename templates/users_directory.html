@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load blog_extras %}
 
 {% block title %}Users Directory | Message Board{% endblock %}
 
@@ -15,56 +14,52 @@
 {% if user_list %}
     <div class="users-grid">
         {% for user in user_list %}
-            {% if user.username != current_user %}
-                <article class="user-card">
-                    <div class="user-card-header">
-                        {% if user.profile_picture %}
-                            <img src="{% url 'uploaded_file' filename=user.profile_picture %}" alt="{{ user.username }}" class="user-avatar">
-                        {% else %}
-                            <span class="user-avatar avatar-fallback" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
-                        {% endif %}
-                    </div>
+            <article class="user-card">
+                <div class="user-card-header">
+                    {% if user.profile_picture %}
+                        <img src="{{ user.profile_picture.url }}" alt="{{ user.username }}" class="user-avatar">
+                    {% else %}
+                        <span class="user-avatar avatar-fallback" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
+                    {% endif %}
+                </div>
 
-                    <div class="user-card-body">
-                        <h3 class="user-username">{{ user.username }}</h3>
+                <div class="user-card-body">
+                    <h3 class="user-username">{{ user.username }}</h3>
 
-                        {% if user.bio %}
-                            <p class="user-bio">{{ user.bio }}</p>
-                        {% else %}
-                            <p class="user-bio user-bio-empty">No bio yet</p>
-                        {% endif %}
+                    {% if user.bio %}
+                        <p class="user-bio">{{ user.bio }}</p>
+                    {% else %}
+                        <p class="user-bio user-bio-empty">No bio yet</p>
+                    {% endif %}
 
-                        <div class="user-stats">
-                            <div class="stat">
-                                <span class="stat-count">{{ user.followers|length }}</span>
-                                <span class="stat-label">Followers</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-count">{{ user.following|length }}</span>
-                                <span class="stat-label">Following</span>
-                            </div>
+                    <div class="user-stats">
+                        <div class="stat">
+                            <span class="stat-count">{{ user.follower_users.count }}</span>
+                            <span class="stat-label">Followers</span>
                         </div>
-
-                        <div class="user-actions">
-                            {% with current=users|lookup:current_user %}
-                            {% if user.username in current.following %}
-                                <form method="POST" action="{% url 'unfollow_user' username=user.username %}">
-                                    {% csrf_token %}
-                                    <button type="submit" class="btn btn-unfollow">Unfollow</button>
-                                </form>
-                            {% else %}
-                                <form method="POST" action="{% url 'follow_user' username=user.username %}">
-                                    {% csrf_token %}
-                                    <button type="submit" class="btn btn-follow">Follow</button>
-                                </form>
-                            {% endif %}
-                            {% endwith %}
-
-                            <a href="{% url 'profile' username=user.username %}" class="btn btn-view-profile">View Profile</a>
+                        <div class="stat">
+                            <span class="stat-count">{{ user.following.count }}</span>
+                            <span class="stat-label">Following</span>
                         </div>
                     </div>
-                </article>
-            {% endif %}
+
+                    <div class="user-actions">
+                        {% if user.pk in following_ids %}
+                            <form method="POST" action="{% url 'unfollow_user' username=user.username %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-unfollow">Unfollow</button>
+                            </form>
+                        {% else %}
+                            <form method="POST" action="{% url 'follow_user' username=user.username %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-follow">Follow</button>
+                            </form>
+                        {% endif %}
+
+                        <a href="{% url 'profile' username=user.username %}" class="btn btn-view-profile">View Profile</a>
+                    </div>
+                </div>
+            </article>
         {% endfor %}
     </div>
 {% else %}

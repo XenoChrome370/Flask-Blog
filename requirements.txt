@@ -1,2 +1,2 @@
 Django>=5.2,<6
-itsdangerous>=2.1.2
+Pillow>=10.0.0

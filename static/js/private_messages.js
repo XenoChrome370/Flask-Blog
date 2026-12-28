@@ -66,7 +66,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const wrapper = document.createElement('div');
                     wrapper.className = 'message-image';
                     const im = document.createElement('img');
-                    im.src = '/uploads/' + encodeURIComponent(img);
+                    im.src = img;
                     im.alt = 'pm image';
                     wrapper.appendChild(im);
                     imgsDiv.appendChild(wrapper);
@@ -79,7 +79,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         async function fetchNew() {
             try {
-                const url = '/api/private_messages' + (lastId >= 0 ? ('?since_id=' + encodeURIComponent(lastId)) : '');
+                const url = '/api/private-messages/' + (lastId >= 0 ? ('?since_id=' + encodeURIComponent(lastId)) : '');
                 const res = await fetch(url, {credentials: 'same-origin'});
                 if (!res.ok) return;
                 const data = await res.json();
@@ -88,8 +88,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 // which will result in newest-first order in the DOM
                 data.reverse().forEach(pm => {
                     const node = buildPmNode(pm);
+                    container.hidden = false;
                     container.insertBefore(node, container.firstChild);
                 });
+                const emptyState = document.querySelector('.empty-state');
+                if (emptyState) emptyState.remove();
                 const ids = data.map(d => parseInt(d.id, 10)).filter(n => !isNaN(n));
                 if (ids.length) {
                     const max = Math.max.apply(null, ids);
@@ -130,7 +133,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (statusSpan) statusSpan.textContent = 'Sending...';
                 const csrfMeta = document.querySelector('meta[name="csrf-token"]');
                 const csrfToken = (csrfMeta && csrfMeta.content) ? csrfMeta.content : '';
-                const res = await fetch('/api/private_messages', {
+                const res = await fetch('/api/private-messages/', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',

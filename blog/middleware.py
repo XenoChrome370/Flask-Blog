@@ -5,9 +5,9 @@ from django.urls import reverse
 
 
 class BannedUserMiddleware:
-    """Log out banned users on any request, matching the Flask session check."""
+    """Log out banned users on any request."""
 
-    SKIP_PREFIXES = ('/static/', '/uploads/')
+    SKIP_PREFIXES = ('/static/', '/media/')
 
     def __init__(self, get_response):
         self.get_response = get_response

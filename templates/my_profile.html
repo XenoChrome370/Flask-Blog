@@ -14,8 +14,8 @@
 
 <section class="profile-hero card">
     <div class="profile-pic-section">
-        {% if profile_image %}
-            <img src="{{ profile_image }}" alt="{{ profile_user.username }}" class="profile-picture-lg">
+        {% if profile_user.profile_picture %}
+            <img src="{{ profile_user.profile_picture.url }}" alt="{{ profile_user.username }}" class="profile-picture-lg">
         {% else %}
             <div class="profile-picture-placeholder" aria-hidden="true">{{ profile_user.username|slice:":1"|upper }}</div>
         {% endif %}
@@ -32,11 +32,11 @@
                 <span class="stat-label">Posts</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ profile_user.followers|length }}</span>
+                <span class="stat-number">{{ profile_user.follower_users.count }}</span>
                 <span class="stat-label">Followers</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ profile_user.following|length }}</span>
+                <span class="stat-number">{{ profile_user.following.count }}</span>
                 <span class="stat-label">Following</span>
             </div>
         </div>
@@ -58,13 +58,13 @@
         <form method="POST" enctype="multipart/form-data">
             {% csrf_token %}
             <div class="form-group">
-                <label for="bio">Bio</label>
-                <textarea name="bio" id="bio" placeholder="Tell us about yourself..." rows="4">{{ profile_user.bio }}</textarea>
+                <label for="{{ form.bio.id_for_label }}">Bio</label>
+                <textarea name="bio" id="{{ form.bio.id_for_label }}" placeholder="Tell us about yourself..." rows="4">{{ profile_user.bio }}</textarea>
             </div>
 
             <div class="form-group">
-                <label for="profile_picture">Profile picture</label>
-                <input type="file" name="profile_picture" id="profile_picture" accept="image/*">
+                <label for="{{ form.profile_picture.id_for_label }}">Profile picture</label>
+                <input type="file" name="profile_picture" id="{{ form.profile_picture.id_for_label }}" accept="image/*">
                 <small>Upload a PNG, JPG, JPEG, or GIF image.</small>
             </div>
 
@@ -78,7 +78,7 @@
             {% csrf_token %}
             <div class="form-group">
                 <label for="profile-message">Message</label>
-                <textarea name="message" id="profile-message" required placeholder="Share something..."></textarea>
+                <textarea name="text" id="profile-message" required placeholder="Share something..."></textarea>
             </div>
 
             <div class="form-group">
@@ -103,36 +103,33 @@
         <div class="messages-list">
             {% for msg in posts %}
                 <article class="message">
-                    {% if msg.image_filenames %}
+                    {% if msg.images.all %}
                         <div class="message-image">
-                            {% for img in msg.image_filenames %}
-                                <img src="{% url 'uploaded_file' filename=img %}" alt="Image attached to post" loading="lazy">
+                            {% for img in msg.images.all %}
+                                <img src="{{ img.image.url }}" alt="Image attached to post" loading="lazy">
                             {% endfor %}
                         </div>
                     {% endif %}
 
                     <div class="message-content">
-                        <span class="author-name">{{ msg.username }}</span>
-                        <span class="message-text">{{ msg.message|nl2br }}</span>
+                        <span class="author-name">{{ msg.author.username }}</span>
+                        <span class="message-text">{{ msg.text|nl2br }}</span>
 
                         <div class="post-meta">
                             <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
                             <span class="post-meta-separator">|</span>
 
-                            {% with current=users|lookup:request.user.username %}
-                            {% if msg.id in current.favorites %}
-                                <span class="likers-info">
-                                    <i class="fas fa-heart" aria-hidden="true"></i> {{ msg.likes }} Like{% if msg.likes != 1 %}s{% endif %}
-                                </span>
-                            {% else %}
-                                <span class="likers-info">{{ msg.likes }} Like{% if msg.likes != 1 %}s{% endif %}</span>
-                            {% endif %}
-                            {% endwith %}
+                            <span class="likers-info">
+                                {% if msg|favorited_by_user:request.user %}
+                                    <i class="fas fa-heart" aria-hidden="true"></i>
+                                {% endif %}
+                                {{ msg.liked_by.count }} Like{% if msg.liked_by.count != 1 %}s{% endif %}
+                            </span>
 
-                            <a href="{% url 'edit_message' message_index=msg.id %}" class="edit-btn">
+                            <a href="{% url 'edit_message' pk=msg.pk %}" class="edit-btn">
                                 <i class="fas fa-pen" aria-hidden="true"></i> Edit
                             </a>
-                            <form method="POST" action="{% url 'delete_message' message_index=msg.id %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
+                            <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
                                 {% csrf_token %}
                                 <button type="submit" class="delete-btn">
                                     <i class="fas fa-trash" aria-hidden="true"></i> Delete

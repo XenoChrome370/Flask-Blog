@@ -17,11 +17,11 @@
 
 <div class="edit-wrap">
     <section class="panel card">
-        <form method="POST" action="{% url 'edit_reply' message_index=message_index reply_index=reply_index %}">
+        <form method="POST" action="{% url 'edit_reply' pk=reply.pk %}">
             {% csrf_token %}
             <div class="field">
                 <label for="reply">Reply text</label>
-                <textarea name="reply" id="reply" required style="min-height: 150px;">{{ reply_content }}</textarea>
+                <textarea name="text" id="reply" required style="min-height: 150px;">{{ reply.text }}</textarea>
             </div>
 
             <div class="toolbar" style="margin-top: 14px;">
@@ -35,7 +35,7 @@
 
     <section class="panel card edit-info">
         <h3>Reply info</h3>
-        <p><strong>Posted by:</strong> {{ reply_author }}</p>
+        <p><strong>Posted by:</strong> {{ reply.author.username }}</p>
     </section>
 </div>
 {% endblock %}
