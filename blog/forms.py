@@ -161,10 +161,10 @@ class ProfileForm(forms.ModelForm):
 class PrivateMessageForm(forms.Form):
     receiver = forms.CharField(widget=forms.HiddenInput())
     text = forms.CharField(
+        required=False,
         widget=forms.Textarea(attrs={
-            'rows': 4,
-            'placeholder': 'Write your message...',
-            'required': True,
+            'rows': 2,
+            'placeholder': 'Write a message...',
         }),
     )
 

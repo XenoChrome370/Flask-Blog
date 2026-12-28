@@ -35,11 +35,12 @@
 
                 {% if request.user.is_authenticated and msg.author_id == request.user.id %}
                     <div class="message-owner-actions">
-                        <a href="{% url 'edit_message' pk=msg.pk %}" class="icon-btn" title="Edit message" aria-label="Edit message">
+                        <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="icon-btn" title="Edit message" aria-label="Edit message">
                             <i class="fas fa-pen" aria-hidden="true"></i>
                         </a>
                         <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
                             {% csrf_token %}
+                            {% include 'next_field.html' %}
                             <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
                                 <i class="fas fa-trash" aria-hidden="true"></i>
                             </button>
@@ -62,6 +63,7 @@
                 {% if request.user.is_authenticated %}
                     <form action="{% url 'like_message' pk=msg.pk %}" method="post">
                         {% csrf_token %}
+                        {% include 'next_field.html' %}
                         <button type="submit" class="btn btn-sm {% if msg|liked_by_user:request.user %}btn-success{% else %}btn-outline-success{% endif %}">
                             <i class="fas fa-heart" aria-hidden="true"></i>
                             <span>{{ msg.liked_by.count }}</span>

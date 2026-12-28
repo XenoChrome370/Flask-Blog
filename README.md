@@ -113,8 +113,9 @@ Uploaded files are stored under `MEDIA_ROOT` and served at `/media/`.
 - `/users/` - Users directory
 - `/users/<username>/follow/` / `/users/<username>/unfollow/` - Follow graph
 - `/hashtags/<tag>/` - View hashtag feed
-- `/inbox/` - Private message UI
-- `/api/private-messages/` - JSON API for private messages (`GET` with optional `since_id`, `POST` JSON)
+- `/inbox/` - Private message conversation list
+- `/inbox/<username>/` - One-to-one conversation thread
+- `/api/private-messages/` - JSON API for private messages (`GET` with `with` and optional `since_id`, `POST` JSON or multipart)
 - `/media/<path>` - Uploaded images
 - `/about/` - About page
 - `/admin/` - Django admin

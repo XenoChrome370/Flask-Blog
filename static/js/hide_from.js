@@ -19,8 +19,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const mentionList = document.getElementById('mentionList');
     if (!messageInput || !mentionList) return;
 
-    // Enter inserts a newline (Ctrl/Cmd + Enter submits)
     messageInput.addEventListener('keydown', function (event) {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter' && !(event.ctrlKey || event.metaKey)) {
             event.preventDefault();
             const start = this.selectionStart;
@@ -34,7 +34,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    // Detect mentions
     messageInput.addEventListener('input', function () {
         const lastWord = this.value.split(/\s/).pop();
         if (lastWord.startsWith('@')) {

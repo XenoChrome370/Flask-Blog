@@ -1,185 +1,217 @@
-// Private Messages - Real-time polling and form submission
-document.addEventListener('DOMContentLoaded', function() {
-    // ============================================
-    // PART 1: Real-time Message Polling
-    // ============================================
-    (function(){
-        // Polling client for private messages
-        const container = document.querySelector('.pm-container');
-        if (!container) return;
+document.addEventListener('DOMContentLoaded', function () {
+    const thread = document.getElementById('threadMessages');
+    const pmForm = document.getElementById('pmForm');
+    if (!thread || !pmForm) return;
 
-        // Get current username from data attribute (set by template)
-        const currentUsername = container.getAttribute('data-username') || '';
+    const currentUsername = thread.getAttribute('data-username') || '';
+    const otherUsername = thread.getAttribute('data-other') || '';
+    const messageInput = document.getElementById('pmMessage');
+    const imageInput = document.getElementById('pm_images');
+    const statusSpan = document.getElementById('submitStatus');
+    const POLL_MS = 4000;
 
-        // Compute current last_id from existing DOM nodes
-        function getCurrentLastId() {
-            const boxes = container.querySelectorAll('.pm-box');
-            let max = -1;
-            boxes.forEach(b => {
-                const idAttr = b.getAttribute('data-id');
-                if (!idAttr) return;
-                const v = parseInt(idAttr, 10);
-                if (!isNaN(v) && v > max) max = v;
-            });
-            return max;
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta && meta.content) return meta.content;
+        const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : '';
+    }
+
+    function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, function (char) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char];
+        });
+    }
+
+    function formatTime(iso) {
+        const date = iso ? new Date(iso) : new Date();
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function getCurrentLastId() {
+        let max = 0;
+        thread.querySelectorAll('.pm-box').forEach(function (box) {
+            const value = parseInt(box.getAttribute('data-id'), 10);
+            if (!Number.isNaN(value) && value > max) max = value;
+        });
+        return max;
+    }
+
+    function isNearBottom() {
+        return thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90;
+    }
+
+    function scrollToLatest() {
+        thread.scrollTop = thread.scrollHeight;
+    }
+
+    function previewText(pm) {
+        if (pm.message) return pm.message;
+        if (pm.images && pm.images.length) return 'Photo';
+        return '';
+    }
+
+    function updateConversationRow(pm) {
+        const list = document.getElementById('conversationList');
+        const empty = document.getElementById('conversationEmpty');
+        if (!list) return;
+
+        let row = list.querySelector('.conversation-row[data-username="' + otherUsername + '"]');
+        if (!row) {
+            row = document.createElement('a');
+            row.className = 'conversation-row active';
+            row.href = '/inbox/' + encodeURIComponent(otherUsername) + '/';
+            row.dataset.username = otherUsername;
+            row.innerHTML =
+                '<span class="conversation-avatar avatar-fallback" aria-hidden="true">' +
+                escapeHtml(otherUsername.slice(0, 1).toUpperCase()) +
+                '</span>' +
+                '<span class="conversation-copy">' +
+                '<span class="conversation-top"><strong>' + escapeHtml(otherUsername) + '</strong><time></time></span>' +
+                '<span class="conversation-preview"></span>' +
+                '</span>';
+            list.hidden = false;
+            if (empty) empty.remove();
         }
 
-        let lastId = getCurrentLastId();
-        const POLL_MS = 5000;
-
-        function getCsrfToken() {
-            const meta = document.querySelector('meta[name="csrf-token"]');
-            if (meta && meta.content) return meta.content;
-            const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
-            return match ? decodeURIComponent(match[1]) : '';
+        const preview = row.querySelector('.conversation-preview');
+        const time = row.querySelector('time');
+        const prefix = pm.sender === currentUsername ? 'You: ' : '';
+        if (preview) preview.textContent = prefix + previewText(pm);
+        if (time) {
+            time.dateTime = pm.created_at || '';
+            time.textContent = formatTime(pm.created_at);
         }
+        const unread = row.querySelector('.conversation-unread');
+        if (unread) unread.remove();
+        list.insertBefore(row, list.firstChild);
+    }
 
-        function escapeHtml(s) {
-            return String(s).replace(/[&<>"']/g, function(c) {
-                return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"})[c];
-            });
-        }
+    function buildBubble(pm) {
+        const box = document.createElement('article');
+        box.className = 'pm-box ' + (pm.sender === currentUsername ? 'pm-sent' : 'pm-received');
+        box.setAttribute('data-id', String(pm.id));
 
-        function buildPmNode(pm) {
-            const box = document.createElement('div');
-            box.className = 'pm-box ' + (pm.sender === currentUsername ? 'pm-sent' : 'pm-received');
-            box.setAttribute('data-id', String(pm.id));
-
-            const meta = document.createElement('div');
-            meta.className = 'pm-meta';
-            if (pm.sender === currentUsername) {
-                meta.innerHTML = '<span class="pm-label">To:</span> <span class="pm-user">' + escapeHtml(pm.receiver || '') + '</span>';
-            } else {
-                meta.innerHTML = '<span class="pm-label">From:</span> <span class="pm-user">' + escapeHtml(pm.sender || '') + '</span>';
-            }
+        if (pm.message) {
             const body = document.createElement('div');
             body.className = 'pm-body';
-            body.innerHTML = escapeHtml(pm.message || '').replace(/\n/g, '<br>');
-
-            box.appendChild(meta);
+            body.innerHTML = escapeHtml(pm.message).replace(/\n/g, '<br>');
             box.appendChild(body);
-
-            if (pm.images && pm.images.length) {
-                const imgsDiv = document.createElement('div');
-                imgsDiv.className = 'pm-images';
-                pm.images.forEach(img => {
-                    const wrapper = document.createElement('div');
-                    wrapper.className = 'message-image';
-                    const im = document.createElement('img');
-                    im.src = img;
-                    im.alt = 'pm image';
-                    wrapper.appendChild(im);
-                    imgsDiv.appendChild(wrapper);
-                });
-                box.appendChild(imgsDiv);
-            }
-
-            return box;
         }
 
-        async function fetchNew() {
-            try {
-                const url = '/api/private-messages/' + (lastId >= 0 ? ('?since_id=' + encodeURIComponent(lastId)) : '');
-                const res = await fetch(url, {credentials: 'same-origin'});
-                if (!res.ok) return;
-                const data = await res.json();
-                if (!Array.isArray(data) || data.length === 0) return;
-                // data is newest-first from API; reverse it so we can insert oldest first, 
-                // which will result in newest-first order in the DOM
-                data.reverse().forEach(pm => {
-                    const node = buildPmNode(pm);
-                    container.hidden = false;
-                    container.insertBefore(node, container.firstChild);
-                });
-                const emptyState = document.querySelector('.empty-state');
-                if (emptyState) emptyState.remove();
-                const ids = data.map(d => parseInt(d.id, 10)).filter(n => !isNaN(n));
-                if (ids.length) {
-                    const max = Math.max.apply(null, ids);
-                    if (max > lastId) lastId = max;
-                }
-            } catch (e) {
-                console.error('PM poll failed', e);
-            }
+        if (pm.images && pm.images.length) {
+            const images = document.createElement('div');
+            images.className = 'pm-images';
+            pm.images.forEach(function (src) {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'message-image';
+                const img = document.createElement('img');
+                img.src = src;
+                img.alt = 'Private message image';
+                img.loading = 'lazy';
+                wrapper.appendChild(img);
+                images.appendChild(wrapper);
+            });
+            box.appendChild(images);
         }
 
-        // initial poll to pick up any messages that arrived after the server render
-        setTimeout(fetchNew, 1000);
-        setInterval(fetchNew, POLL_MS);
-    })();
+        const time = document.createElement('time');
+        time.className = 'pm-time';
+        time.dateTime = pm.created_at || '';
+        time.textContent = formatTime(pm.created_at);
+        box.appendChild(time);
+        return box;
+    }
 
-    // ============================================
-    // PART 2: Form Submission Handler
-    // ============================================
-    // Form submission: support both traditional form POST and JSON API no-reload send
-    const pmForm = document.getElementById('pmForm');
-    const submitBtn = document.getElementById('submitBtn');
-    const statusSpan = document.getElementById('submitStatus');
+    function appendMessages(items, forceScroll) {
+        if (!items.length) return;
+        const empty = document.getElementById('threadEmpty');
+        if (empty) empty.remove();
+        const shouldScroll = forceScroll || isNearBottom();
+        items.forEach(function (pm) {
+            if (thread.querySelector('.pm-box[data-id="' + pm.id + '"]')) return;
+            thread.appendChild(buildBubble(pm));
+            updateConversationRow(pm);
+        });
+        if (shouldScroll) scrollToLatest();
+    }
 
-    if (!pmForm) return; // Exit if form doesn't exist
+    let lastId = getCurrentLastId();
+    scrollToLatest();
 
-    pmForm.addEventListener('submit', async function(e) {
-        e.preventDefault();
+    async function fetchNew() {
+        try {
+            const params = new URLSearchParams({ with: otherUsername });
+            if (lastId > 0) params.set('since_id', String(lastId));
+            const res = await fetch('/api/private-messages/?' + params.toString(), {
+                credentials: 'same-origin',
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!Array.isArray(data) || data.length === 0) return;
+            appendMessages(data, false);
+            const ids = data.map(function (item) { return parseInt(item.id, 10); }).filter(function (n) { return !Number.isNaN(n); });
+            if (ids.length) lastId = Math.max(lastId, Math.max.apply(null, ids));
+        } catch (error) {
+            console.error('PM poll failed', error);
+        }
+    }
 
-        // Check if there are images - if yes, use form POST, otherwise use JSON API (always no-reload)
-        const pmImages = document.getElementById('pm_images');
+    setTimeout(fetchNew, 800);
+    setInterval(fetchNew, POLL_MS);
 
-        if (!pmImages || pmImages.files.length === 0) {
-            // Use JSON API for no-reload send (no images)
-            const receiver = document.getElementById('selectedReceiver').value;
-            const message = document.getElementById('pmMessage').value;
+    if (messageInput) {
+        messageInput.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+            event.preventDefault();
+            if (event.isComposing || event.keyCode === 229 || event.repeat) return;
+            pmForm.requestSubmit();
+        });
+        messageInput.addEventListener('input', function () {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 140) + 'px';
+        });
+    }
 
-            try {
-                if (statusSpan) statusSpan.textContent = 'Sending...';
-                const csrfMeta = document.querySelector('meta[name="csrf-token"]');
-                const csrfToken = (csrfMeta && csrfMeta.content) ? csrfMeta.content : '';
-                const res = await fetch('/api/private-messages/', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': csrfToken
-                    },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({
-                        receiver: receiver,
-                        message: message,
-                        hide_from: []
-                    })
-                });
+    pmForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        const text = (messageInput && messageInput.value ? messageInput.value : '').trim();
+        const files = imageInput && imageInput.files ? imageInput.files : [];
+        if (!text && (!files || files.length === 0)) return;
 
-                if (res.status === 201) {
-                    if (statusSpan) {
-                        statusSpan.textContent = 'Sent! ✓';
-                        statusSpan.style.color = 'green';
-                    }
-                    document.getElementById('pmMessage').value = '';
-                    document.getElementById('selectedReceiver').value = '';
-                    const selectedUsername = document.getElementById('selectedUsername');
-                    if (selectedUsername) selectedUsername.textContent = '';
-                    if (statusSpan) {
-                        setTimeout(() => { 
-                            statusSpan.textContent = ''; 
-                            statusSpan.style.color = ''; 
-                        }, 3000);
-                    }
-                } else {
-                    const data = await res.json();
-                    if (statusSpan) {
-                        statusSpan.textContent = 'Error: ' + (data.error || 'Failed to send');
-                        statusSpan.style.color = 'red';
-                    }
+        const body = new FormData();
+        body.append('receiver', otherUsername);
+        body.append('message', text);
+        Array.from(files).forEach(function (file) {
+            body.append('pm_images', file);
+        });
+
+        try {
+            if (statusSpan) statusSpan.textContent = 'Sending...';
+            const res = await fetch('/api/private-messages/', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCsrfToken() },
+                credentials: 'same-origin',
+                body: body,
+            });
+            const data = await res.json();
+            if (res.status === 201) {
+                appendMessages([data], true);
+                lastId = Math.max(lastId, parseInt(data.id, 10) || lastId);
+                if (messageInput) {
+                    messageInput.value = '';
+                    messageInput.style.height = 'auto';
+                    messageInput.focus();
                 }
-            } catch (err) {
-                console.error('Send failed', err);
-                if (statusSpan) {
-                    statusSpan.textContent = 'Error: ' + err.message;
-                    statusSpan.style.color = 'red';
-                }
+                if (imageInput) imageInput.value = '';
+                if (statusSpan) statusSpan.textContent = 'Sent';
+            } else if (statusSpan) {
+                statusSpan.textContent = data.error || 'Failed to send';
             }
-        } else {
-            // Use traditional form POST (for image uploads)
-            pmForm.submit();
+        } catch (error) {
+            console.error('Send failed', error);
+            if (statusSpan) statusSpan.textContent = 'Failed to send';
         }
     });
 });
-

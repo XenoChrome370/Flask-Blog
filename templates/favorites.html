@@ -37,11 +37,12 @@
 
                 {% if msg.author_id == request.user.id %}
                     <div class="message-owner-actions">
-                        <a href="{% url 'edit_message' pk=msg.pk %}" class="icon-btn" title="Edit message" aria-label="Edit message">
+                        <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="icon-btn" title="Edit message" aria-label="Edit message">
                             <i class="fas fa-pen" aria-hidden="true"></i>
                         </a>
                         <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
                             {% csrf_token %}
+                            {% include 'next_field.html' %}
                             <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
                                 <i class="fas fa-trash" aria-hidden="true"></i>
                             </button>
@@ -63,6 +64,7 @@
             <footer class="post-meta">
                 <form action="{% url 'like_message' pk=msg.pk %}" method="post">
                     {% csrf_token %}
+                    {% include 'next_field.html' %}
                     <button type="submit" class="btn btn-sm {% if msg|liked_by_user:request.user %}btn-success{% else %}btn-outline-success{% endif %}">
                         <i class="fas fa-heart" aria-hidden="true"></i>
                         <span>{{ msg.liked_by.count }}</span>
@@ -72,8 +74,9 @@
 
                 <a href="{% url 'profile' username=msg.author.username %}">View profile</a>
 
-                <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}?source=favorites">
+                <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}">
                     {% csrf_token %}
+                    {% include 'next_field.html' %}
                     <button type="submit" class="favorite-btn favorited">
                         <i class="fas fa-star" aria-hidden="true"></i> Remove from favorites
                     </button>
@@ -87,11 +90,12 @@
                             {{ reply.author.username }}: {{ reply.text|nl2br|hashtag_links }}
                             {% if reply.author_id == request.user.id %}
                                 <div class="reply-actions">
-                                    <a href="{% url 'edit_reply' pk=reply.pk %}">
+                                    <a href="{% url 'edit_reply' pk=reply.pk %}?next={{ request.get_full_path|urlencode }}">
                                         <i class="fas fa-pen" aria-hidden="true"></i> Edit
                                     </a>
                                     <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" onsubmit="return confirm('Delete this reply?');">
                                         {% csrf_token %}
+                                        {% include 'next_field.html' %}
                                         <button type="submit">
                                             <i class="fas fa-trash" aria-hidden="true"></i> Delete
                                         </button>
@@ -105,6 +109,7 @@
 
             <form method="POST" action="{% url 'reply' pk=msg.pk %}" class="reply-form">
                 {% csrf_token %}
+                {% include 'next_field.html' %}
                 <div class="input-group">
                     <label class="sr-only" for="reply-{{ msg.pk }}">Write a reply</label>
                     <input type="text" id="reply-{{ msg.pk }}" name="text" placeholder="Write a reply..." required>

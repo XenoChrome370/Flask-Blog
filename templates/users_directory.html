@@ -47,15 +47,18 @@
                         {% if user.pk in following_ids %}
                             <form method="POST" action="{% url 'unfollow_user' username=user.username %}">
                                 {% csrf_token %}
+                                {% include 'next_field.html' %}
                                 <button type="submit" class="btn btn-unfollow">Unfollow</button>
                             </form>
                         {% else %}
                             <form method="POST" action="{% url 'follow_user' username=user.username %}">
                                 {% csrf_token %}
+                                {% include 'next_field.html' %}
                                 <button type="submit" class="btn btn-follow">Follow</button>
                             </form>
                         {% endif %}
 
+                        <a href="{% url 'conversation' username=user.username %}" class="btn btn-outline">Message</a>
                         <a href="{% url 'profile' username=user.username %}" class="btn btn-view-profile">View Profile</a>
                     </div>
                 </div>

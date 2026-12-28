@@ -1,5 +1,8 @@
 from django.contrib import messages
+from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.html import escape
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from .models import Message, PrivateMessage
 
@@ -100,4 +103,74 @@ def serialize_private_message(pm):
         'message': pm.text,
         'images': [image.image.url for image in pm.images.all()],
         'read': pm.read,
+        'created_at': pm.created_at.isoformat(),
     }
+
+
+def visible_private_messages(user):
+    from django.db.models import Q
+
+    return (
+        private_message_queryset()
+        .filter(Q(sender=user) | Q(receiver=user))
+        .exclude(hidden_from=user)
+    )
+
+
+def thread_queryset(user, other):
+    from django.db.models import Q
+
+    return visible_private_messages(user).filter(
+        Q(sender=user, receiver=other) | Q(sender=other, receiver=user)
+    ).order_by('id')
+
+
+def conversations_for(user):
+    conversations = {}
+    for pm in visible_private_messages(user).order_by('id'):
+        other = pm.receiver if pm.sender_id == user.id else pm.sender
+        entry = conversations.get(other.pk)
+        if entry is None:
+            entry = {
+                'user': other,
+                'last_message': pm,
+                'unread_count': 0,
+            }
+            conversations[other.pk] = entry
+        entry['last_message'] = pm
+        if pm.receiver_id == user.id and not pm.read:
+            entry['unread_count'] += 1
+    return sorted(
+        conversations.values(),
+        key=lambda item: item['last_message'].id,
+        reverse=True,
+    )
+
+
+def mark_thread_read(user, other):
+    PrivateMessage.objects.filter(
+        sender=other,
+        receiver=user,
+        read=False,
+    ).exclude(hidden_from=user).update(read=True)
+
+
+def safe_back_url(request, fallback='home'):
+    candidate = (
+        request.POST.get('next')
+        or request.GET.get('next')
+        or request.META.get('HTTP_REFERER')
+    )
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    if fallback.startswith('/'):
+        return fallback
+    return reverse(fallback)
+
+
+def redirect_back(request, fallback='home'):
+    return redirect(safe_back_url(request, fallback=fallback))

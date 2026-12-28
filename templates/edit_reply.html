@@ -9,8 +9,8 @@
         <h1>Edit Reply</h1>
     </div>
     <div class="toolbar">
-        <a href="{% url 'home' %}" class="btn btn-ghost">
-            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
+        <a href="{{ back_url }}" class="btn btn-ghost">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
         </a>
     </div>
 </div>
@@ -19,6 +19,7 @@
     <section class="panel card">
         <form method="POST" action="{% url 'edit_reply' pk=reply.pk %}">
             {% csrf_token %}
+            <input type="hidden" name="next" value="{{ back_url }}">
             <div class="field">
                 <label for="reply">Reply text</label>
                 <textarea name="text" id="reply" required style="min-height: 150px;">{{ reply.text }}</textarea>
@@ -28,7 +29,7 @@
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-check" aria-hidden="true"></i> Save Changes
                 </button>
-                <a href="{% if request.META.HTTP_REFERER %}{{ request.META.HTTP_REFERER }}{% else %}{% url 'home' %}{% endif %}" class="btn btn-secondary">Cancel</a>
+                <a href="{{ back_url }}" class="btn btn-secondary">Cancel</a>
             </div>
         </form>
     </section>

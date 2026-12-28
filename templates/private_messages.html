@@ -1,105 +1,159 @@
 {% extends "base.html" %}
 {% load static blog_extras %}
 
-{% block title %}Private Messages | Message Board{% endblock %}
+{% block title %}{% if active_user %}Chat with {{ active_user.username }}{% else %}Messages{% endif %} | Message Board{% endblock %}
+{% block page_class %}page-inbox{% endblock %}
 
 {% block content %}
-<div class="page-head">
+<div class="page-head inbox-page-head">
     <div class="page-head-main">
         <p class="eyebrow">Inbox</p>
-        <h1>Private Messages</h1>
-        <p class="page-subtitle">One-to-one conversations, delivered in real time.</p>
-    </div>
-    <div class="toolbar">
-        <a href="{% url 'home' %}" class="btn btn-ghost">
-            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Home
-        </a>
+        <h1>Messages</h1>
+        <p class="page-subtitle">Private 1:1 conversations.</p>
     </div>
 </div>
 
-<section class="pm-composer card" aria-labelledby="pmComposeTitle">
-    <h2 id="pmComposeTitle"><i class="fas fa-pen-to-square" aria-hidden="true"></i> Send a message</h2>
-    <form id="pmForm" method="POST" action="{% url 'private_messages' %}" enctype="multipart/form-data">
-        {% csrf_token %}
-        <div class="field">
-            <label for="userSearchInput">To</label>
-            <div class="user-picker">
-                <div class="user-picker-search">
-                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
-                    <input type="text" id="userSearchInput" placeholder="Search users..." autocomplete="off">
-                    <button type="button" id="clearSearch" class="search-clear" aria-label="Clear user search">
-                        <i class="fas fa-xmark" aria-hidden="true"></i>
-                    </button>
-                </div>
-                <div id="userList" class="user-list" role="listbox" aria-label="Users">
-                    {% for user in community_users %}
-                        <button type="button" class="userItem" data-username="{{ user.username }}" role="option">{{ user.username }}</button>
-                    {% endfor %}
-                </div>
-                <div class="selected-user">
-                    <span id="selectedUsername"></span>
-                    <input type="hidden" id="selectedReceiver" name="receiver" required>
-                </div>
+<section class="inbox-shell {% if active_user %}has-thread{% endif %}" aria-label="Private messages">
+    <aside class="inbox-list" aria-label="Conversations">
+        <div class="inbox-list-head">
+            <div class="inbox-search">
+                <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" id="conversationSearch" placeholder="Search conversations..." autocomplete="off" aria-label="Search conversations">
+            </div>
+            <button type="button" id="newChatToggle" class="btn btn-outline inbox-new-chat" aria-expanded="false" aria-controls="newChatPanel">
+                <i class="fas fa-plus" aria-hidden="true"></i>
+                <span>New chat</span>
+            </button>
+        </div>
+
+        <div id="newChatPanel" class="new-chat-panel" hidden>
+            <label class="sr-only" for="userSearchInput">Search people</label>
+            <input type="search" id="userSearchInput" placeholder="Search people..." autocomplete="off">
+            <div id="userList" class="new-chat-users" role="listbox" aria-label="People">
+                {% for user in community_users %}
+                    <a href="{% url 'conversation' username=user.username %}" class="new-chat-user" data-username="{{ user.username }}" role="option">
+                        {% if user.profile_picture %}
+                            <img src="{{ user.profile_picture.url }}" alt="" class="conversation-avatar">
+                        {% else %}
+                            <span class="conversation-avatar avatar-fallback" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
+                        {% endif %}
+                        <span>{{ user.username }}</span>
+                    </a>
+                {% endfor %}
             </div>
         </div>
 
-        <div class="field">
-            <label for="pmMessage">Message</label>
-            <textarea name="text" id="pmMessage" rows="4" required placeholder="Write your message..."></textarea>
-        </div>
+        {% if conversations %}
+            <div class="conversation-list" id="conversationList">
+                {% for conv in conversations %}
+                    <a href="{% url 'conversation' username=conv.user.username %}" class="conversation-row {% if active_user and active_user.pk == conv.user.pk %}active{% endif %}" data-username="{{ conv.user.username }}">
+                        {% if conv.user.profile_picture %}
+                            <img src="{{ conv.user.profile_picture.url }}" alt="" class="conversation-avatar">
+                        {% else %}
+                            <span class="conversation-avatar avatar-fallback" aria-hidden="true">{{ conv.user.username|slice:":1"|upper }}</span>
+                        {% endif %}
+                        <span class="conversation-copy">
+                            <span class="conversation-top">
+                                <strong>{{ conv.user.username }}</strong>
+                                <time datetime="{{ conv.last_message.created_at|date:'c' }}">{{ conv.last_message.created_at|date:"H:i" }}</time>
+                            </span>
+                            <span class="conversation-preview">
+                                {% if conv.last_message.sender_id == request.user.id %}You: {% endif %}
+                                {% if conv.last_message.text %}
+                                    {{ conv.last_message.text|truncatechars:48 }}
+                                {% elif conv.last_message.images.all %}
+                                    Photo
+                                {% endif %}
+                            </span>
+                        </span>
+                        {% if conv.unread_count %}
+                            <span class="conversation-unread" aria-label="{{ conv.unread_count }} unread">{{ conv.unread_count }}</span>
+                        {% endif %}
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state inbox-empty" id="conversationEmpty">
+                <i class="far fa-comments" aria-hidden="true"></i>
+                <h3>No conversations yet</h3>
+                <p>Start a chat from New chat, a profile, or the users directory.</p>
+            </div>
+            <div class="conversation-list" id="conversationList" hidden></div>
+        {% endif %}
+    </aside>
 
-        <div class="field">
-            <label for="pm_images">Attach images (optional)</label>
-            <input type="file" id="pm_images" name="pm_images" accept="image/*" multiple>
-        </div>
-
-        <div>
-            <button type="submit" id="submitBtn" class="btn btn-primary">
-                <i class="fas fa-paper-plane" aria-hidden="true"></i> Send Message
-            </button>
-            <span id="submitStatus" role="status" aria-live="polite"></span>
-        </div>
-    </form>
-</section>
-
-<div class="section-head">
-    <h2>Your messages</h2>
-</div>
-
-{% if posts %}
-    <div class="pm-container" data-username="{{ request.user.username }}">
-        {% for msg in posts %}
-            <div class="pm-box {% if msg.sender_id == request.user.id %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
-                <div class="pm-meta">
-                    {% if msg.sender_id == request.user.id %}
-                        <span class="pm-label">To</span>
-                        <span class="pm-user">{{ msg.receiver.username }}</span>
+    <section class="inbox-thread" aria-label="{% if active_user %}Conversation with {{ active_user.username }}{% else %}No conversation selected{% endif %}">
+        {% if active_user %}
+            <header class="thread-head">
+                <a href="{% url 'private_messages' %}" class="icon-btn thread-back" aria-label="Back to conversations">
+                    <i class="fas fa-arrow-left" aria-hidden="true"></i>
+                </a>
+                <a class="thread-person" href="{% url 'profile' username=active_user.username %}">
+                    {% if active_user.profile_picture %}
+                        <img src="{{ active_user.profile_picture.url }}" alt="" class="conversation-avatar">
                     {% else %}
-                        <span class="pm-label">From</span>
-                        <span class="pm-user">{{ msg.sender.username }}</span>
+                        <span class="conversation-avatar avatar-fallback" aria-hidden="true">{{ active_user.username|slice:":1"|upper }}</span>
                     {% endif %}
-                </div>
-                <div class="pm-body">{{ msg.text|nl2br }}</div>
-                {% if msg.images.all %}
-                    <div class="pm-images">
-                        {% for img in msg.images.all %}
-                            <div class="message-image">
-                                <img src="{{ img.image.url }}" alt="Private message image" loading="lazy">
-                            </div>
-                        {% endfor %}
+                    <span>
+                        <strong>{{ active_user.username }}</strong>
+                        <span class="thread-sub">Private chat</span>
+                    </span>
+                </a>
+            </header>
+
+            <div class="thread-messages" id="threadMessages" data-username="{{ request.user.username }}" data-other="{{ active_user.username }}">
+                {% if thread %}
+                    {% for msg in thread %}
+                        <article class="pm-box {% if msg.sender_id == request.user.id %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
+                            {% if msg.text %}
+                                <div class="pm-body">{{ msg.text|nl2br }}</div>
+                            {% endif %}
+                            {% if msg.images.all %}
+                                <div class="pm-images">
+                                    {% for img in msg.images.all %}
+                                        <div class="message-image">
+                                            <img src="{{ img.image.url }}" alt="Private message image" loading="lazy">
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                            <time class="pm-time" datetime="{{ msg.created_at|date:'c' }}">{{ msg.created_at|date:"H:i" }}</time>
+                        </article>
+                    {% endfor %}
+                {% else %}
+                    <div class="empty-state thread-empty" id="threadEmpty">
+                        <i class="far fa-comment-dots" aria-hidden="true"></i>
+                        <h3>No messages yet</h3>
+                        <p>Say hello to {{ active_user.username }}.</p>
                     </div>
                 {% endif %}
             </div>
-        {% endfor %}
-    </div>
-{% else %}
-    <div class="pm-container" data-username="{{ request.user.username }}" hidden></div>
-    <div class="empty-state">
-        <i class="far fa-envelope" aria-hidden="true"></i>
-        <h3>No private messages</h3>
-        <p>Pick someone above and send the first message.</p>
-    </div>
-{% endif %}
+
+            <form id="pmForm" class="thread-composer" method="POST" action="{% url 'conversation' username=active_user.username %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="hidden" name="receiver" id="selectedReceiver" value="{{ active_user.username }}">
+                <label class="file-picker thread-attach" for="pm_images">
+                    <i class="fas fa-image" aria-hidden="true"></i>
+                    <span class="sr-only">Attach images</span>
+                    <input type="file" id="pm_images" name="pm_images" accept="image/*" multiple>
+                </label>
+                <label class="sr-only" for="pmMessage">Message</label>
+                <textarea name="text" id="pmMessage" rows="1" placeholder="Write a message..."></textarea>
+                <button type="submit" id="submitBtn" class="btn btn-primary thread-send" aria-label="Send message">
+                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                </button>
+                <span id="submitStatus" class="sr-only" role="status" aria-live="polite"></span>
+            </form>
+            <p class="thread-hint">Enter to send · Shift+Enter for a new line</p>
+        {% else %}
+            <div class="empty-state thread-placeholder">
+                <i class="far fa-envelope" aria-hidden="true"></i>
+                <h3>Select a conversation</h3>
+                <p>Choose a chat on the left, or start a new one.</p>
+            </div>
+        {% endif %}
+    </section>
+</section>
 {% endblock %}
 
 {% block scripts %}

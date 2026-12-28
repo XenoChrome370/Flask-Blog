@@ -7,15 +7,15 @@
         <i class="fas fa-users" aria-hidden="true"></i>
         <span>Users</span>
     </a>
-    <a href="{% url 'my_profile' %}" class="navbar-item {% if request.resolver_match.url_name == 'my_profile' or request.resolver_match.url_name == 'profile' %}active{% endif %}" {% if request.resolver_match.url_name == 'my_profile' or request.resolver_match.url_name == 'profile' %}aria-current="page"{% endif %} aria-label="Profile">
+    <a href="{% url 'my_profile' %}" class="navbar-item {% if request.resolver_match.url_name == 'my_profile' %}active{% endif %}" {% if request.resolver_match.url_name == 'my_profile' %}aria-current="page"{% endif %} aria-label="Profile">
         <i class="fas fa-user-circle" aria-hidden="true"></i>
         <span>Profile</span>
     </a>
-    <a href="{% url 'private_messages' %}" class="navbar-item {% if request.resolver_match.url_name == 'private_messages' %}active{% endif %}" {% if request.resolver_match.url_name == 'private_messages' %}aria-current="page"{% endif %} aria-label="Messages">
+    <a href="{% url 'private_messages' %}" class="navbar-item {% if request.resolver_match.url_name == 'private_messages' or request.resolver_match.url_name == 'conversation' %}active{% endif %}" {% if request.resolver_match.url_name == 'private_messages' or request.resolver_match.url_name == 'conversation' %}aria-current="page"{% endif %} aria-label="{% if unread_count %}Messages, {{ unread_count }} unread{% else %}Messages{% endif %}">
         <i class="fas fa-envelope" aria-hidden="true"></i>
         <span>Messages</span>
         {% if unread_count and unread_count > 0 %}
-            <span class="nav-unread-dot" aria-label="Unread messages"></span>
+            <span class="nav-unread-count" aria-hidden="true">{{ unread_count }}</span>
         {% endif %}
     </a>
 </nav>

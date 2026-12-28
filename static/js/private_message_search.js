@@ -1,54 +1,37 @@
 document.addEventListener('DOMContentLoaded', function () {
+    const conversationSearch = document.getElementById('conversationSearch');
+    const conversationList = document.getElementById('conversationList');
+    const newChatToggle = document.getElementById('newChatToggle');
+    const newChatPanel = document.getElementById('newChatPanel');
     const userSearchInput = document.getElementById('userSearchInput');
     const userList = document.getElementById('userList');
-    const selectedReceiver = document.getElementById('selectedReceiver');
-    const selectedUsername = document.getElementById('selectedUsername');
-    const clearSearch = document.getElementById('clearSearch');
 
-    if (!userSearchInput || !userList || !selectedReceiver || !selectedUsername) return;
-
-    let selectedUser = null;
-
-    function updateSelectedUserDisplay() {
-        selectedUsername.textContent = selectedUser ? 'To: ' + selectedUser : '';
+    if (conversationSearch && conversationList) {
+        conversationSearch.addEventListener('input', function () {
+            const searchTerm = this.value.toLowerCase().trim();
+            conversationList.querySelectorAll('.conversation-row').forEach(function (row) {
+                const username = (row.dataset.username || '').toLowerCase();
+                row.hidden = searchTerm !== '' && !username.includes(searchTerm);
+            });
+        });
     }
 
-    userList.addEventListener('click', function (event) {
-        const item = event.target.closest('.userItem');
-        if (!item || !userList.contains(item)) return;
-
-        const prevSelected = userList.querySelector('.userItem.selected');
-        if (prevSelected) {
-            prevSelected.classList.remove('selected');
-            prevSelected.setAttribute('aria-selected', 'false');
-        }
-
-        selectedUser = item.dataset.username;
-        selectedReceiver.value = selectedUser;
-        item.classList.add('selected');
-        item.setAttribute('aria-selected', 'true');
-        updateSelectedUserDisplay();
-    });
-
-    userSearchInput.addEventListener('input', function () {
-        const searchTerm = this.value.toLowerCase();
-        userList.querySelectorAll('.userItem').forEach(function (userItem) {
-            const username = userItem.dataset.username.toLowerCase();
-            userItem.style.display = username.includes(searchTerm) ? '' : 'none';
+    if (newChatToggle && newChatPanel) {
+        newChatToggle.addEventListener('click', function () {
+            const open = newChatPanel.hidden;
+            newChatPanel.hidden = !open;
+            newChatToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open && userSearchInput) userSearchInput.focus();
         });
-    });
+    }
 
-    userList.querySelectorAll('.userItem').forEach(function (userItem) {
-        userItem.style.display = '';
-    });
-
-    if (clearSearch) {
-        clearSearch.addEventListener('click', function () {
-            userSearchInput.value = '';
-            userList.querySelectorAll('.userItem').forEach(function (userItem) {
-                userItem.style.display = '';
+    if (userSearchInput && userList) {
+        userSearchInput.addEventListener('input', function () {
+            const searchTerm = this.value.toLowerCase().trim();
+            userList.querySelectorAll('.new-chat-user').forEach(function (item) {
+                const username = (item.dataset.username || '').toLowerCase();
+                item.hidden = searchTerm !== '' && !username.includes(searchTerm);
             });
-            userSearchInput.focus();
         });
     }
 });
