@@ -15,28 +15,34 @@
             <a href="{% url 'about' %}" class="btn btn-ghost">
                 <i class="fas fa-circle-info" aria-hidden="true"></i> About
             </a>
-            <button id="searchBtn" type="button" class="search-button btn btn-outline" aria-label="Search messages" aria-expanded="false">
-                <i class="fas fa-magnifying-glass" aria-hidden="true"></i> Search
-            </button>
         </div>
     </div>
 
-    <div id="searchBox" class="search-box card" style="display: none;">
-        <div class="search-input-wrap">
-            <i class="fas fa-magnifying-glass search-icon" aria-hidden="true"></i>
-            <input type="text" id="searchInput" placeholder="Search messages..." aria-label="Search messages">
-            <button type="button" id="clearSearch" class="search-clear" aria-label="Clear search">
-                <i class="fas fa-xmark" aria-hidden="true"></i>
-            </button>
-        </div>
-    </div>
+    <form method="GET" action="{% url 'home' %}" class="search-bar card" role="search">
+        {% if feed_filter == 'following' %}
+            <input type="hidden" name="feed" value="following">
+        {% endif %}
+        <label class="sr-only" for="feedSearchInput">Search posts</label>
+        <input type="search" name="q" id="feedSearchInput" value="{{ q }}" placeholder="Search visible posts..." maxlength="200">
+        <button type="submit" class="btn btn-outline">
+            <i class="fas fa-magnifying-glass" aria-hidden="true"></i> Search
+        </button>
+        {% if q %}
+            <a href="{% url 'home' %}{% if feed_filter == 'following' %}?feed=following{% endif %}" class="btn btn-ghost">Clear</a>
+        {% endif %}
+    </form>
+
+    <nav class="feed-tabs" aria-label="Feed filter">
+        <a class="feed-tab{% if feed_filter == 'all' %} active{% endif %}" href="{% querystring feed="all" page=None %}" {% if feed_filter == 'all' %}aria-current="true"{% endif %}>All posts</a>
+        <a class="feed-tab{% if feed_filter == 'following' %} active{% endif %}" href="{% querystring feed="following" page=None %}" {% if feed_filter == 'following' %}aria-current="true"{% endif %}>Following</a>
+    </nav>
 
     <section class="composer card" aria-labelledby="composerTitle">
         <div class="composer-head">
             <div class="post-avatar-placeholder" aria-hidden="true">{{ request.user.username|slice:":1"|upper }}</div>
             <div>
                 <h2 id="composerTitle">Post a message</h2>
-                <p>Use <strong>@username</strong> to mention someone.</p>
+                <p>Use <strong>@username</strong> to mention someone and <strong>#tag</strong> for hashtags.</p>
             </div>
         </div>
 
@@ -44,7 +50,7 @@
             {% csrf_token %}
             {% include 'next_field.html' %}
             <label class="sr-only" for="messageInput">Message</label>
-            <textarea id="messageInput" name="text" required placeholder="What's on your mind?"></textarea>
+            <textarea id="messageInput" name="text" maxlength="{{ message_max_length }}" required placeholder="What's on your mind?">{{ message_form.text.value|default:'' }}</textarea>
             <small class="field-hint">Press Enter for a new line. Ctrl/Cmd+Enter posts.</small>
 
             <div class="composer-actions">
@@ -52,7 +58,7 @@
                     <label class="file-picker" for="images">
                         <i class="fas fa-image" aria-hidden="true"></i>
                         <span>Add images</span>
-                        <input type="file" id="images" name="images" accept="image/*" multiple>
+                        <input type="file" id="images" name="images" accept="image/png,image/jpeg,image/gif" multiple>
                     </label>
                     <button type="button" id="toggleAdvancedSettings" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="advancedSettings">
                         <i class="fas fa-sliders" aria-hidden="true"></i> Advanced settings
@@ -62,169 +68,55 @@
                     <i class="fas fa-paper-plane" aria-hidden="true"></i> Post
                 </button>
             </div>
+            <small class="field-hint">Up to {{ max_images_per_post }} images per post, PNG/JPG/GIF, {{ max_image_size_mb }} MB each. Images are resized and stripped of location metadata.</small>
 
-            <div id="advancedSettings" class="advanced-panel" style="display:none;">
+            <div id="advancedSettings" class="advanced-panel" hidden>
                 <label for="hiddenFrom"><strong>Hide from (optional)</strong></label>
-                <input type="text" id="hideFromSearch" placeholder="Search users..." aria-label="Search users to hide from">
-                <select name="hidden_from" id="hiddenFrom" multiple size="4" aria-label="Users to hide this post from">
+                <input type="search" id="hideFromSearch" placeholder="Search users..." aria-label="Search users to hide from">
+                <select name="hidden_from" id="hiddenFrom" multiple size="5" aria-label="Users to hide this post from">
                     {% for user in community_users %}
-                        {% if user.pk != request.user.pk %}
-                            <option value="{{ user.pk }}">{{ user.username }}</option>
-                        {% endif %}
+                        <option value="{{ user.pk }}">{{ user.username }}</option>
                     {% endfor %}
                 </select>
                 <small class="field-hint">Hold Ctrl/Cmd to select multiple people who shouldn't see this post.</small>
             </div>
 
-            <div id="mentionList" class="mention-list" style="display: none;" role="listbox" aria-label="Mention suggestions">
-                <div class="mentionItem" data-username="all">All Users</div>
+            <div id="mentionList" class="mention-list" role="listbox" aria-label="Mention suggestions" hidden>
                 {% for user in community_users %}
-                    <div class="mentionItem" data-username="{{ user.username }}">{{ user.username }}</div>
+                    <button type="button" class="mentionItem" data-username="{{ user.username }}" role="option">{{ user.username }}</button>
                 {% endfor %}
             </div>
         </form>
     </section>
 
     <div class="section-head">
-        <h2 id="feedTitle">Latest posts</h2>
-        {% if messages_list %}
-            <span class="count-pill">{{ messages_list|length }} post{% if messages_list|length != 1 %}s{% endif %}</span>
-        {% endif %}
+        <h2 id="feedTitle">{% if q %}Search results for “{{ q }}”{% elif feed_filter == 'following' %}Following feed{% else %}Latest posts{% endif %}</h2>
+        <span class="count-pill">{{ page_obj.paginator.count }} post{% if page_obj.paginator.count != 1 %}s{% endif %}</span>
     </div>
 
     <section class="feed" aria-labelledby="feedTitle">
-        {% if messages_list %}
-            {% for msg in messages_list %}
-                {% with current_username_lower=request.user.username|lower message_lower=msg.text|lower %}
-                {% with mention_token='@'|add:current_username_lower %}
-                <article class="message {% if mention_token in message_lower or '@all' in message_lower %}mentioned{% endif %}">
-                    <header class="message-header">
-                        <a class="message-author" href="{% url 'profile' username=msg.author.username %}">
-                            {% if msg.author.profile_picture %}
-                                <img src="{{ msg.author.profile_picture.url }}" alt="{{ msg.author.username }}" class="post-avatar">
-                            {% else %}
-                                <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.author.username|slice:":1"|upper }}</span>
-                            {% endif %}
-                            <span class="author-meta">
-                                <strong class="author-name">{{ msg.author.username }}</strong>
-                                <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
-                            </span>
-                        </a>
-
-                        {% if msg.author_id == request.user.id %}
-                            <div class="message-owner-actions">
-                                <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="icon-btn" title="Edit message" aria-label="Edit message">
-                                    <i class="fas fa-pen" aria-hidden="true"></i>
-                                </a>
-                                <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
-                                    {% csrf_token %}
-                                    {% include 'next_field.html' %}
-                                    <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
-                                        <i class="fas fa-trash" aria-hidden="true"></i>
-                                    </button>
-                                </form>
-                            </div>
-                        {% endif %}
-                    </header>
-
-                    <div class="message-body">{{ msg.text|nl2br|hashtag_links }}</div>
-
-                    {% if msg.images.all %}
-                        <div class="message-image">
-                            {% for img in msg.images.all %}
-                                <img src="{{ img.image.url }}" alt="Image attached to post by {{ msg.author.username }}" loading="lazy">
-                            {% endfor %}
-                        </div>
-                    {% endif %}
-
-                    <footer class="post-meta">
-                        <form action="{% url 'like_message' pk=msg.pk %}" method="post">
-                            {% csrf_token %}
-                            {% include 'next_field.html' %}
-                            <button type="submit" class="btn btn-sm {% if msg|liked_by_user:request.user %}btn-success{% else %}btn-outline-success{% endif %}" title="{% if msg.liked_by.all %}Liked by: {% for liker in msg.liked_by.all %}{{ liker.username }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}" aria-pressed="{% if msg|liked_by_user:request.user %}true{% else %}false{% endif %}">
-                                <i class="fas fa-heart" aria-hidden="true"></i>
-                                <span>{{ msg.liked_by.count }}</span>
-                                <span class="sr-only">likes</span>
-                            </button>
-                        </form>
-
-                        {% if msg.liked_by.all %}
-                            <span class="likers-info">
-                                <i class="fas fa-heart" aria-hidden="true"></i>
-                                {% for liker in msg.liked_by.all %}{{ liker.username }}{% if not forloop.last %}, {% endif %}{% endfor %}
-                            </span>
-                        {% endif %}
-
-                        {% if msg|favorited_by_user:request.user %}
-                            <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}">
-                                {% csrf_token %}
-                                {% include 'next_field.html' %}
-                                <button type="submit" class="favorite-btn favorited">
-                                    <i class="fas fa-star" aria-hidden="true"></i> Saved
-                                </button>
-                            </form>
-                        {% else %}
-                            <form method="POST" action="{% url 'favorite_message' pk=msg.pk %}">
-                                {% csrf_token %}
-                                {% include 'next_field.html' %}
-                                <button type="submit" class="favorite-btn">
-                                    <i class="far fa-star" aria-hidden="true"></i> Save
-                                </button>
-                            </form>
-                        {% endif %}
-
-                        <a href="{% url 'profile' username=msg.author.username %}">View profile</a>
-                    </footer>
-
-                    {% if msg.replies.all %}
-                        <div class="replies" aria-label="Replies">
-                            {% for reply in msg.replies.all %}
-                                <div class="reply">
-                                    {{ reply.author.username }}: {{ reply.text|nl2br|hashtag_links }}
-                                    {% if reply.author_id == request.user.id %}
-                                        <div class="reply-actions">
-                                            <a href="{% url 'edit_reply' pk=reply.pk %}?next={{ request.get_full_path|urlencode }}">
-                                                <i class="fas fa-pen" aria-hidden="true"></i> Edit
-                                            </a>
-                                            <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" onsubmit="return confirm('Delete this reply?');">
-                                                {% csrf_token %}
-                                                {% include 'next_field.html' %}
-                                                <button type="submit">
-                                                    <i class="fas fa-trash" aria-hidden="true"></i> Delete
-                                                </button>
-                                            </form>
-                                        </div>
-                                    {% endif %}
-                                </div>
-                            {% endfor %}
-                        </div>
-                    {% endif %}
-
-                    <form method="POST" action="{% url 'reply' pk=msg.pk %}" class="reply-form">
-                        {% csrf_token %}
-                        {% include 'next_field.html' %}
-                        <div class="input-group">
-                            <label class="sr-only" for="reply-{{ msg.pk }}">Write a reply</label>
-                            <input type="text" id="reply-{{ msg.pk }}" name="text" placeholder="Write a reply..." required>
-                            <button type="submit" class="btn btn-primary">Reply</button>
-                        </div>
-                    </form>
-                </article>
-                {% endwith %}
-                {% endwith %}
-            {% endfor %}
-        {% else %}
+        {% for msg in messages_list %}
+            {% include 'includes/post_card.html' with msg=msg %}
+        {% empty %}
             <div class="empty-state">
                 <i class="far fa-comments" aria-hidden="true"></i>
-                <h3>No posts yet</h3>
-                <p>Be the first to say something — your post will show up right here.</p>
+                {% if q %}
+                    <h3>No matching posts</h3>
+                    <p>No visible posts match “{{ q }}”.</p>
+                {% elif feed_filter == 'following' %}
+                    <h3>Nothing from people you follow yet</h3>
+                    <p>Follow people in the <a href="{% url 'users_directory' %}">users directory</a> to see their posts here.</p>
+                {% else %}
+                    <h3>No posts yet</h3>
+                    <p>Be the first to say something — your post will show up right here.</p>
+                {% endif %}
             </div>
-        {% endif %}
+        {% endfor %}
     </section>
+
+    {% include 'includes/pagination.html' %}
 {% endblock %}
 
 {% block scripts %}
-    <script src="{% static 'js/advanced_settings.js' %}"></script>
-    <script src="{% static 'js/search.js' %}"></script>
-    <script src="{% static 'js/hide_from.js' %}"></script>
+    <script src="{% static 'js/composer.js' %}"></script>
 {% endblock %}

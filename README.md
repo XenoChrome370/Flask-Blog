@@ -1,37 +1,43 @@
 # Message Board
 
-A Django social blog application with user accounts, posts, replies, likes, favorites, hashtags, profiles, private messaging, and file uploads.
+A Django social community application with user accounts, posts, image attachments, replies, likes, favorites, exact hashtags and mentions, a following feed, profiles, user blocking, private messaging, and password reset by email. Migrated from an earlier Flask prototype to Django 5.2.
 
 ## Features
 
-- User signup, login, and logout with Django authentication and 7-day sessions
-- Post messages with image attachments, @mentions, hidden-from visibility, and hashtags
-- Like and favorite posts
-- Reply to posts and edit or delete replies
-- Hashtag pages
-- User profiles with editable bio and profile picture
-- Follow/unfollow users and browse a users directory
-- Private messaging with image attachments and a polling JSON API
-- Django admin for managing users, posts, replies, and private messages
-- Ban/unban users from Django admin
-- SQLite database with Django models and migrations
+- **Accounts & sessions:** signup, login, POST-only logout, 7-day sessions (saved only when modified, not on every request), password change, and password reset by email with single-use expiring links.
+- **Ban moderation:** ban/unban from Django admin. Banned users are logged out on their next request, cannot log in, and their accounts and posts are hidden from feeds, profiles, hashtags, directory, mentions, and chats. Ban status is only revealed after a correct password is supplied.
+- **Posts & visibility:** text posts with up to 5 images, per-post `hidden_from` visibility, and `@username` mentions. `hidden_from` and block rules are enforced on Home, profiles, hashtag pages, favorites, post permalinks, search, and like/favorite/reply endpoints (hidden post IDs return 404).
+- **Feeds:** **All posts** and **Following** tabs, server-side search across visible posts, and paginated lists everywhere (Home, profile, hashtag, favorites, directory).
+- **Interactions:** like/unlike, save/favorite, replies, and owner editing/deleting. Post editing supports text, `hidden_from`, adding new images, and removing existing images. Invalid profile and edit forms re-render with your input intact and inline errors linked via `aria-describedby`.
+- **Hashtags & mentions:** normalized `Hashtag` tags (`#art` never matches `#artist`, case-insensitive URLs), exact `@username` mention links and a recent-mentions list on your own profile with links to post permalinks.
+- **Profiles & follow graph:** editable bio, optional email, and profile picture; follow/unfollow with follower/following counts; Following tab shows posts from people you follow plus your own posts.
+- **Blocks:** blocking removes follow relationships in both directions, prevents follows and private messages, and hides posts between the two accounts. Manage or unblock accounts from **My Profile → Blocked users** or a user's profile.
+- **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` cursors and `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps.
+- **Admin:** Django admin for users, posts, replies, hashtags, blocks, and private messages, using searchable `autocomplete_fields` instead of full-table dropdowns.
+- **Self-contained frontend:** Inter and Space Grotesk variable fonts and Font Awesome Free are served locally (no Google Fonts or CDN requests, includes license files).
 
 ## Requirements
 
-- Python 3.11+ recommended
-- Django 5.2.x
-- Pillow
+- Python **3.11–3.13** recommended (Django 5.2 LTS; verified on Python 3.13.18, Django 5.2.20, Pillow 13). Avoid brand-new Python releases that Django 5.2 does not officially support yet.
+- Packages in `requirements.txt`: `Django>=5.2,<6` and `Pillow>=10.0.0`.
 
 ## Installation
 
-1. Create a Python virtual environment and activate it:
+1. Create a Python 3.13 virtual environment and activate it. With standard `venv`:
 
    ```bash
-   python3 -m venv .venv
+   python3.13 -m venv .venv
    source .venv/bin/activate
    ```
 
-2. Install dependencies:
+   Or with [`uv`](https://docs.astral.sh/uv/):
+
+   ```bash
+   uv venv --python 3.13 .venv
+   uv pip install --python .venv/bin/python -r requirements.txt
+   ```
+
+2. If you used standard `venv` (or an activated `.venv`), install dependencies:
 
    ```bash
    pip install -r requirements.txt
@@ -43,97 +49,156 @@ A Django social blog application with user accounts, posts, replies, likes, favo
    python manage.py migrate
    ```
 
-4. Create an admin account:
+4. Create an admin account (optional, for `/admin/`):
 
    ```bash
    python manage.py createsuperuser
    ```
 
-5. Uploaded files are stored in `media/` by default (`MEDIA_ROOT`). Django creates the directory when files are saved.
+5. Run the development server:
 
-## Running the App
+   ```bash
+   python manage.py runserver 8000
+   ```
 
-From the project root:
+   Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
 
-```bash
-python manage.py runserver 8000
-```
+A ready-to-use `.venv` (Python 3.13) is already present in this working directory after setup; it is ignored by git.
 
-Then open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
-
-Useful checks:
+## Running Checks and Tests
 
 ```bash
-python manage.py check
-python manage.py makemigrations
-python manage.py migrate
+python manage.py check                   # Django system checks + recursive compilation of all templates
+python manage.py makemigrations --check  # Verify no model changes are missing migrations
+python manage.py test                    # Automated test suite (54 tests, isolated test DB and temp media)
 ```
+
+`python manage.py test` runs against Django's isolated test database and temporary upload directories; your local `db.sqlite3` and `media/` files are not touched.
+
+## Upload Limits and Normalization
+
+Configured in `config/settings.py`:
+
+- **Formats:** PNG, JPEG, and GIF (extension *and* Pillow-decoded format must match; spoofed extensions and non-images are rejected before any database row is created).
+- **Limits:** 5 MB per image (`MAX_IMAGE_FILE_SIZE`), 5 images per post (`MAX_IMAGES_PER_POST`) and per private message (`MAX_IMAGES_PER_PM`), 40 MP source pixel cap (`MAX_IMAGE_PIXELS`), max 300 GIF frames (`MAX_GIF_FRAMES`).
+- **Text lengths:** posts 5,000 characters, private messages 5,000, replies 1,000, bio 500.
+- **Normalization:** JPEG and PNG images are re-encoded via Pillow — orientation EXIF is applied, other EXIF metadata (including GPS location) is stripped, and images are downscaled to fit `MAX_IMAGE_DIMENSION` (1920 px; avatars `AVATAR_MAX_DIMENSION` = 512 px). JPEGs save as quality-85 progressive JPEG; images with transparency save as PNG. Animated GIFs are verified and preserved as GIF.
+- **Atomicity & cleanup:** all image validation/normalization happens before any database write. Database creation runs inside `transaction.atomic()` and uploaded storage files are tracked and deleted immediately if creation fails. Deleting rows or replacing profile pictures deletes stored files via `transaction.on_commit`, so a rolled-back transaction never deletes a file still referenced by the database.
 
 ## Environment Variables
 
-- `SECRET_KEY`: Django secret key. Set a strong value in production.
-- `DEBUG`: Set to `0`/`false` to disable debug mode. Defaults to enabled for local development.
-- `ALLOWED_HOSTS`: Comma-separated hostnames. Defaults to `localhost,127.0.0.1,[::1],testserver`.
-- `UPLOAD_FOLDER`: Optional override for `MEDIA_ROOT`. Defaults to `media/`.
-- `TIME_ZONE`: Django time zone. Defaults to `UTC`.
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SECRET_KEY` | Dev-only key | Set a strong secret in production. Startup fails if `DEBUG=0` with the default key. |
+| `DEBUG` | `1` (`true`) | Set `0`/`false`/`no`/`off` to disable debug mode. |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1],testserver` | Comma-separated hostnames. |
+| `CSRF_TRUSTED_ORIGINS` | Empty | Comma-separated trusted origins (e.g. `https://example.com`) for HTTPS deployments. |
+| `DATABASE_PATH` | `BASE_DIR/db.sqlite3` | SQLite database file path. |
+| `MEDIA_ROOT` | `BASE_DIR/media` | Upload directory (`UPLOAD_FOLDER` is also accepted as a legacy fallback name). |
+| `TIME_ZONE` | `UTC` | Server timezone used for non-JS fallback dates. Chat and post timestamps are localized in the browser via JavaScript. |
+| `EMAIL_BACKEND` | SMTP if `EMAIL_HOST` set, else console | Django email backend class. |
+| `EMAIL_HOST` / `EMAIL_PORT` | Empty / `587` | SMTP server settings. |
+| `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | Empty | SMTP credentials. |
+| `EMAIL_USE_TLS` | `true` | Enable STARTTLS for SMTP. |
+| `DEFAULT_FROM_EMAIL` | `Message Board <noreply@localhost>` | From header on password-reset emails. |
+| `EMAIL_FILE_PATH` | `BASE_DIR/sent_emails` | Output folder when using `django.core.mail.backends.filebased.EmailBackend`. |
+| `PASSWORD_RESET_TIMEOUT` | `86400` (24 h) | Password reset token validity in seconds. |
+| `SECURE_SSL_REDIRECT` | `true` when `DEBUG=0` | Redirect HTTP to HTTPS in production. Set `0` only behind a properly configured proxy handling HTTPS. |
+| `SESSION_COOKIE_SECURE` / `CSRF_COOKIE_SECURE` | `true` when `DEBUG=0` | Secure cookies in production. |
+| `SECURE_HSTS_SECONDS` | `0` | Set to e.g. `31536000` once HTTPS is confirmed to enable HSTS (includes subdomains). |
+| `TRUST_PROXY_SSL_HEADER` | `false` | Set `1` behind a TLS-terminating reverse proxy to trust `X-Forwarded-Proto`. |
 
-## Admin Access
+### Password Reset Email in Local Development
 
-Staff users can open Django admin at [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/).
+By default emails print to the terminal console. To write them as files instead:
 
-Use the user admin actions to ban or unban accounts. Banned users are logged out of the site on their next request.
+```bash
+EMAIL_BACKEND=django.core.mail.backends.filebased.EmailBackend \
+EMAIL_FILE_PATH="$PWD/sent_emails" \
+python manage.py runserver
+```
 
-## Data Storage
+`sent_emails/` is gitignored. Add an email address at signup or under **My Profile → Edit Profile** so an account can receive reset links. Password reset responses are identical for existing and non-existing emails (no account enumeration).
 
-The app persists data in SQLite (`db.sqlite3`) using Django models:
+## Rate Limiting
 
-- Users, bios, profile pictures, bans, follows, and favorites
-- Messages, likes, replies, hidden-from lists, and attached images
-- Private messages with images, read state, and hidden-from lists
+Lightweight rate limits use Django's cache framework and return HTTP `429` with `Retry-After`. Defaults live in `RATE_LIMITS` in `config/settings.py`:
 
-Uploaded files are stored under `MEDIA_ROOT` and served at `/media/`.
+- Login: 10 failed/attempted POSTs per 5 minutes per IP + username (GET page loads are never limited).
+- Signup: 10/hour per IP.
+- Password reset requests: 5/hour per IP.
+- Posts: 30/5 min; replies: 60/5 min; private messages: 60/5 min; social actions (like/favorite/follow/block): 120/5 min.
+
+The default `LocMemCache` is per-process and resets on restart; use a shared cache backend (such as Redis) when running multiple production worker processes.
 
 ## App Routes
 
-- `/` - Home feed (requires login)
-- `/signup/` - Create a new account
-- `/login/` - Login page
-- `/logout/` - Log out (POST)
-- `/password/change/` - Change password
-- `/messages/new/` - Create a post
-- `/messages/<id>/like/` - Like or unlike a post
-- `/messages/<id>/favorite/` - Favorite a post
-- `/favorites/` - View favorite posts
-- `/messages/<id>/unfavorite/` - Remove a favorite
-- `/messages/<id>/reply/` - Reply to a post
-- `/messages/<id>/edit/` / `/messages/<id>/delete/` - Edit or delete a post
-- `/replies/<id>/edit/` / `/replies/<id>/delete/` - Edit or delete a reply
-- `/users/<username>/` - View a user's public profile
-- `/profile/` - Edit current user's profile
-- `/users/` - Users directory
-- `/users/<username>/follow/` / `/users/<username>/unfollow/` - Follow graph
-- `/hashtags/<tag>/` - View hashtag feed
-- `/inbox/` - Private message conversation list
-- `/inbox/<username>/` - One-to-one conversation thread
-- `/api/private-messages/` - JSON API for private messages (`GET` with `with` and optional `since_id`, `POST` JSON or multipart)
-- `/media/<path>` - Uploaded images
-- `/about/` - About page
-- `/admin/` - Django admin
+- `/` — Home feed (`?feed=all` or `?feed=following`, `?q=` search, `?page=` pagination; requires login)
+- `/messages/new/` — Create a post (`POST` only; `/` composer posts here)
+- `/messages/<id>/` — Single post permalink with replies (requires login and visibility)
+- `/messages/<id>/like/` `/favorite/` `/unfavorite/` `/reply/` — `POST` interaction endpoints
+- `/messages/<id>/edit/` `/delete/` — Edit (GET/POST) or delete (`POST`) a post
+- `/replies/<id>/edit/` `/delete/` — Edit or delete a reply
+- `/favorites/` — Saved posts (requires login)
+- `/hashtags/<tag>/` — Exact hashtag feed (requires login, case-insensitive tag name)
+- `/users/` — Users directory (requires login, paginated)
+- `/users/<username>/` — Profile, posts, follow/message/block controls (requires login)
+- `/users/<username>/follow/` `/unfollow/` `/block/` `/unblock/` — `POST` relationship endpoints
+- `/profile/` — Edit current user's profile, post composer, posts, and blocked-users list
+- `/login/`, `/signup/`, `/logout/` (`POST`), `/about/` — Auth and about pages
+- `/password/change/` — Change password
+- `/password-reset/`, `/password-reset/done/`, `/password-reset/<uidb64>/<token>/`, `/password-reset/complete/` — Password reset flow
+- `/inbox/`, `/inbox/<username>/` — Private message inbox and conversation thread
+- `/api/private-messages/` — JSON private message API (see below)
+- `/admin/` — Django admin
 
-## Notes
+### Private Message JSON API
 
-- Sessions last 7 days.
-- Uploaded image files are restricted to `png`, `jpg`, `jpeg`, and `gif`.
-- The app checks for offensive words and selected HTML tags in messages.
-- CSRF protection is enabled. Browser forms include `{% csrf_token %}`, and `static/js/private_messages.js` sends the CSRF token on JSON `POST` requests.
+Requires an authenticated session (returns `401` JSON otherwise; CSRF header `X-CSRFToken` required on `POST`). Blocked conversations return `403`.
 
-## Development
+- `GET /api/private-messages/?with=<username>` returns the latest page of messages in ascending order:
+  `{"results": [...], "has_more": true|false}`.
+  - Optional `since_id=<id>`: returns messages with `id > since_id` (ascending, up to `PM_PAGE_SIZE` per call) for live polling. Set `has_more` response polling continues quickly to drain backlog.
+  - Optional `before_id=<id>`: returns messages with `id < before_id` (ascending page of older history) for `Load older`. Cannot be combined with `since_id`; invalid cursors return `400`.
+  - Polls and initial loads mark incoming messages in the thread as read **only** when unread incoming messages exist.
+- `POST /api/private-messages/`:
+  - JSON body: `{"receiver": "username", "message": "text"}` (`message` must be non-empty for JSON requests; send image-only messages as multipart).
+  - Multipart body: `receiver`, `message` (or `text`), and image files under `images` (legacy `pm_images` field name also accepted).
+  - Returns `201` with `{id, sender, receiver, message, images, read, created_at, status: "success"}`. Validation errors return `400` with `{"error": "..."}`.
 
-- Templates live in `templates/`
-- Static assets and JS live in `static/`
-- Application code lives in `blog/`
-- Project settings live in `config/`
+## Production Deployment Notes
 
-## License
+1. Set `SECRET_KEY`, `DEBUG=0`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` (if needed), and email/SMTP environment variables.
+2. Collect static assets and serve `STATIC_ROOT` (`staticfiles/`) at `/static/` from your web server:
 
-This repository does not include a specific license file. Add one if you want to clarify reuse terms.
+   ```bash
+   python manage.py collectstatic --noinput
+   python manage.py check --deploy
+   ```
+
+   Static files use `AppStaticFilesStorage` (manifest content-hashed URLs in production after `collectstatic`, plain URLs in development and tests without requiring `collectstatic`).
+3. Serve `MEDIA_ROOT` uploads at `MEDIA_URL` (`/media/`) directly from your web server (e.g. Nginx) in production. Django only serves `/media/` itself when `DEBUG=True`. Set `X-Content-Type-Options: nosniff` at the proxy as well (Django's `SecurityMiddleware` already sends it).
+4. Run behind WSGI (`config.wsgi:application`) or ASGI (`config.asgi:application`). SQLite is suitable for small single-host deployments; for multi-process heavy concurrent writes consider PostgreSQL.
+
+## Security Notes
+
+- CSRF protection is enabled; forms include `{% csrf_token %}` and JS JSON/multipart requests send `X-CSRFToken`.
+- A strict Content Security Policy is set on site pages (`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`); all site scripts and styles are external static files. Django's `/admin/` paths are excluded from this header because Django's built-in admin uses inline scripts.
+- Password hashing, session rotation on login, safe redirect host validation, and `X-Frame-Options: DENY` are enabled.
+
+## Data Storage
+
+SQLite (`db.sqlite3`) stores users, profiles, bans, follow graph, blocks, posts, tags, mentions, likes, favorites, hidden-from lists, replies, private messages, and unread state. Uploaded files are stored under `MEDIA_ROOT`. Neither `db.sqlite3`, `media/`, `staticfiles/`, nor `.venv/` is tracked by git.
+
+## Project Structure
+
+- `config/` — Django settings, root URLs, WSGI/ASGI entry points
+- `blog/` — Models, views, forms, helpers, image uploads, rate limiting, middleware/CSP, custom checks, admin, migrations, tests (`blog/tests/`)
+- `templates/` — Server-rendered templates and reusable partials (`templates/includes/`)
+- `static/` — CSS design system, JS modules, self-hosted fonts and Font Awesome, real PNG/ICO icons
+
+## Third-Party Asset Licenses
+
+Font files in `static/fonts/` (Inter and Space Grotesk) are licensed under the SIL Open Font License 1.1 (license files alongside them). Font Awesome Free in `static/vendor/fontawesome/` is licensed under Font Awesome Free License (see `LICENSE.txt` in that folder).
+
+This repository does not include a specific license file for the project code itself. Add one if you want to clarify reuse terms.

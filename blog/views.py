@@ -1,14 +1,22 @@
 import json
+import logging
+from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .constants import PRIVATE_MESSAGE_MAX_LENGTH
 from .forms import (
     EditMessageForm,
     EditReplyForm,
@@ -18,74 +26,179 @@ from .forms import (
     ProfileForm,
     ReplyForm,
     SignUpForm,
+    StyledPasswordResetForm,
+    StyledSetPasswordForm,
     UserPasswordChangeForm,
-    validate_uploaded_images,
 )
 from .helpers import (
+    active_community_users,
     conversations_for,
+    is_blocked_between,
     mark_thread_read,
-    message_queryset,
     normalize_newlines,
+    paginate_queryset,
     redirect_back,
     safe_back_url,
     serialize_private_message,
+    sync_message_tags_and_mentions,
     thread_queryset,
+    visible_messages_for,
 )
-from .models import Message, MessageImage, PrivateMessage, PrivateMessageImage, Reply, User
+from .models import (
+    Block,
+    Hashtag,
+    Message,
+    MessageImage,
+    PrivateMessage,
+    PrivateMessageImage,
+    Reply,
+    User,
+    schedule_file_deletion,
+    delete_stored_file,
+)
+from .ratelimit import is_rate_limited, ratelimit, too_many_response
+from .uploads import normalize_image_list
+
+logger = logging.getLogger(__name__)
+
+VIEW_METHODS = ['GET', 'HEAD', 'POST']
+
+
+class ThrottledPasswordResetView(auth_views.PasswordResetView):
+    form_class = StyledPasswordResetForm
+    email_template_name = 'registration/password_reset_email.txt'
+
+    def post(self, request, *args, **kwargs):
+        if is_rate_limited(request, 'password_reset'):
+            return too_many_response(settings.RATE_LIMITS['password_reset'][1])
+        return super().post(request, *args, **kwargs)
+
+
+class ThrottledPasswordResetConfirmView(auth_views.PasswordResetConfirmView):
+    form_class = StyledSetPasswordForm
 
 
 def _permanent_login(request, user):
     login(request, user)
-    request.session.set_expiry(60 * 60 * 24 * 7)
+    request.session.set_expiry(settings.SESSION_COOKIE_AGE)
 
 
-def _visible_messages():
-    return message_queryset()
+def _flash_form_errors(request, form):
+    seen = set()
+    for errors in form.errors.values():
+        for error in errors:
+            text = str(error)
+            if text not in seen:
+                seen.add(text)
+                messages.error(request, text)
 
 
-def _save_message_images(message, files):
-    for uploaded in files:
-        if uploaded and uploaded.name:
-            MessageImage.objects.create(message=message, image=uploaded)
+def _safe_login_redirect(request):
+    candidate = request.POST.get('next') or request.GET.get('next')
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(candidate)
+    return redirect('home')
 
 
-def _save_private_message_images(private_message, files):
-    for uploaded in files:
-        if uploaded and uploaded.name:
-            PrivateMessageImage.objects.create(private_message=private_message, image=uploaded)
+def _save_new_images(image_model, fk_name, parent, normalized_images, saved_files):
+    for cf in normalized_images:
+        obj = image_model(**{fk_name: parent})
+        obj.image.save(cf.name, cf, save=False)
+        saved_files.append((obj.image.storage, obj.image.name))
+        obj.save(force_insert=True)
 
 
-def _community_users(exclude_user=None):
-    queryset = User.objects.all()
-    if exclude_user is not None:
-        queryset = queryset.exclude(pk=exclude_user.pk)
-    return queryset
+def _cleanup_saved_files(saved_files):
+    for storage, name in saved_files:
+        delete_stored_file(storage, name)
+
+
+def _create_message_with_images(author, text, hidden_users, image_files):
+    saved_files = []
+    try:
+        with transaction.atomic():
+            msg = Message.objects.create(author=author, text=text)
+            if hidden_users:
+                msg.hidden_from.set(hidden_users)
+            _save_new_images(MessageImage, 'message', msg, image_files, saved_files)
+            sync_message_tags_and_mentions(msg)
+        return msg
+    except Exception:
+        _cleanup_saved_files(saved_files)
+        raise
+
+
+def _create_private_message(sender, receiver, text, image_files):
+    saved_files = []
+    try:
+        with transaction.atomic():
+            pm = PrivateMessage.objects.create(
+                sender=sender,
+                receiver=receiver,
+                text=text,
+                read=False,
+            )
+            _save_new_images(
+                PrivateMessageImage,
+                'private_message',
+                pm,
+                image_files,
+                saved_files,
+            )
+        return pm
+    except Exception:
+        _cleanup_saved_files(saved_files)
+        raise
 
 
 @login_required
 def home(request):
-    feed = (
-        _visible_messages()
-        .exclude(hidden_from=request.user)
-        .order_by('-timestamp', '-id')
-    )
+    feed_filter = request.GET.get('feed', 'all')
+    if feed_filter not in ('all', 'following'):
+        feed_filter = 'all'
+    q = (request.GET.get('q') or '').strip()[:200]
+
+    feed = visible_messages_for(request.user).order_by('-timestamp', '-id')
+    if feed_filter == 'following':
+        feed = feed.filter(Q(author__in=request.user.following.all()) | Q(author=request.user))
+    if q:
+        feed = feed.filter(text__icontains=q)
+
+    page_obj = paginate_queryset(request, feed, settings.POSTS_PER_PAGE)
     return render(
         request,
         'index.html',
         {
-            'messages_list': feed,
-            'community_users': User.objects.all(),
+            'messages_list': page_obj,
+            'page_obj': page_obj,
+            'community_users': list(active_community_users(request.user)),
             'message_form': MessageForm(user=request.user),
-            'reply_form': ReplyForm(),
+            'feed_filter': feed_filter,
+            'q': q,
         },
     )
 
 
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@login_required
+def post_detail(request, pk):
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    return render(
+        request,
+        'post_detail.html',
+        {'msg': msg, 'back_url': safe_back_url(request, fallback='home')},
+    )
+
+
+@require_http_methods(VIEW_METHODS)
+@ratelimit('signup')
 def signup(request):
     if request.user.is_authenticated:
         return redirect('home')
-    form = SignUpForm(request.POST or None)
+    form = SignUpForm(request.POST if request.method == 'POST' else None)
     if request.method == 'POST' and form.is_valid():
         user = form.save()
         _permanent_login(request, user)
@@ -94,24 +207,19 @@ def signup(request):
     return render(request, 'signup.html', {'form': form})
 
 
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@require_http_methods(VIEW_METHODS)
+@ratelimit('login', extra_from_post=True)
 def login_view(request):
     if request.user.is_authenticated:
-        messages.error(request, 'You are already logged in!')
         return redirect('home')
 
-    form = LoginForm(request, data=request.POST or None)
-    if request.method == 'POST':
-        username = (request.POST.get('username') or '').strip()
-        banned_user = User.objects.filter(username=username, banned=True).first()
-        if banned_user:
-            form.add_error(None, 'Your account has been banned. Please contact an administrator.')
-            return render(request, 'login.html', {'form': form})
-        if form.is_valid():
-            _permanent_login(request, form.get_user())
-            messages.success(request, 'Login successful!')
-            return redirect('home')
-    return render(request, 'login.html', {'form': form})
+    next_value = request.POST.get('next') or request.GET.get('next') or ''
+    form = LoginForm(request, data=request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        _permanent_login(request, form.get_user())
+        messages.success(request, 'Login successful!')
+        return _safe_login_redirect(request)
+    return render(request, 'login.html', {'form': form, 'next': next_value})
 
 
 @require_POST
@@ -121,90 +229,135 @@ def logout_view(request):
     return redirect('login')
 
 
+@login_required
 def profile(request, username):
     profile_user = get_object_or_404(
-        User.objects.prefetch_related('follower_users', 'following'),
+        User.objects.filter(is_active=True, banned=False).prefetch_related(
+            'follower_users',
+            'following',
+        ),
         username=username,
     )
-    posts = _visible_messages().filter(author=profile_user).order_by('-timestamp', '-id')
-    if request.user.is_authenticated:
-        posts = posts.exclude(hidden_from=request.user)
-    notifications = []
-    if request.user.is_authenticated and request.user.pk == profile_user.pk:
-        mentioned = _visible_messages().filter(text__icontains=f'@{username}')
-        notifications = [
-            f'You were mentioned by {msg.author.username} in a message!'
-            for msg in mentioned
-        ]
+    profile_blocked = is_blocked_between(request.user, profile_user)
+    if profile_blocked:
+        posts_qs = Message.objects.none()
+    else:
+        posts_qs = visible_messages_for(request.user).filter(author=profile_user).order_by('-timestamp', '-id')
+    page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+
     is_following = (
-        request.user.is_authenticated
+        not profile_blocked
         and request.user.following.filter(pk=profile_user.pk).exists()
     )
+    is_blocked_by_me = Block.objects.filter(
+        blocker=request.user,
+        blocked=profile_user,
+    ).exists()
+
+    recent_mentions = []
+    if request.user.pk == profile_user.pk:
+        recent_mentions = list(
+            visible_messages_for(request.user)
+            .filter(mentions=profile_user)
+            .exclude(author=profile_user)
+            .order_by('-timestamp', '-id')[:settings.RECENT_MENTIONS_LIMIT]
+        )
+
     return render(
         request,
         'profile.html',
         {
             'profile_user': profile_user,
-            'posts': posts,
-            'notifications': notifications,
+            'posts': page_obj,
+            'page_obj': page_obj,
+            'recent_mentions': recent_mentions,
             'is_following': is_following,
-        },
-    )
-
-
-def view_hashtag(request, tag):
-    search_tag = f'#{tag}'
-    posts = _visible_messages().filter(text__icontains=search_tag).order_by('-timestamp', '-id')
-    if request.user.is_authenticated:
-        posts = posts.exclude(hidden_from=request.user)
-    return render(
-        request,
-        'hashtag.html',
-        {
-            'tag': tag,
-            'posts': posts,
+            'is_blocked_by_me': is_blocked_by_me,
+            'profile_blocked': profile_blocked,
+            'reply_form': ReplyForm(),
         },
     )
 
 
 @login_required
-@require_http_methods(['GET', 'HEAD', 'POST'])
+def view_hashtag(request, tag):
+    tag_lower = tag.lower()
+    posts_qs = (
+        visible_messages_for(request.user)
+        .filter(hashtags__name=tag_lower)
+        .order_by('-timestamp', '-id')
+    )
+    page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+    return render(
+        request,
+        'hashtag.html',
+        {
+            'tag': tag_lower,
+            'posts': page_obj,
+            'page_obj': page_obj,
+            'reply_form': ReplyForm(),
+        },
+    )
+
+
+@login_required
+@require_http_methods(VIEW_METHODS)
 def change_password(request):
-    form = UserPasswordChangeForm(request.user, request.POST or None)
+    form = UserPasswordChangeForm(
+        request.user,
+        request.POST if request.method == 'POST' else None,
+    )
     if request.method == 'POST' and form.is_valid():
         user = form.save()
         update_session_auth_hash(request, user)
         messages.success(request, 'Password changed successfully!')
         return redirect('home')
-    if request.method == 'POST' and form.errors:
-        messages.error(request, 'Could not change password. Check the form and try again.')
     return render(request, 'change_password.html', {'form': form})
 
 
-def _inbox_context(request, other=None, thread=None):
+def _inbox_context(request, other=None, thread=None, has_older=False, next_before_id=None):
     return {
         'conversations': conversations_for(request.user),
-        'community_users': _community_users(exclude_user=request.user),
+        'community_users': list(active_community_users(exclude_user=request.user)),
         'active_user': other,
-        'thread': thread or [],
+        'thread': thread if thread is not None else [],
+        'has_older': has_older,
+        'next_before_id': next_before_id,
         'form': PrivateMessageForm(user=request.user),
     }
 
 
-def _send_private_message(request, receiver, text, files):
-    pm = PrivateMessage.objects.create(
-        sender=request.user,
-        receiver=receiver,
-        text=text,
-        read=False,
-    )
-    _save_private_message_images(pm, files)
-    return pm
+def _handle_private_message_post(request, other=None):
+    data = request.POST.copy()
+    if other is not None:
+        data['receiver'] = other.username
+    form = PrivateMessageForm(data=data, files=request.FILES, user=request.user)
+    if form.is_valid():
+        receiver = form.cleaned_data['receiver']
+        try:
+            _create_private_message(
+                request.user,
+                receiver,
+                form.cleaned_data['text'],
+                form.cleaned_data['images'],
+            )
+        except Exception:
+            logger.exception('Failed to send private message via form')
+            messages.error(request, 'Error sending private message. Please try again.')
+            if other is not None:
+                return redirect('conversation', username=other.username)
+            return redirect('private_messages')
+        return redirect('conversation', username=receiver.username)
+
+    _flash_form_errors(request, form)
+    if other is not None:
+        return redirect('conversation', username=other.username)
+    return redirect('private_messages')
 
 
 @login_required
 @ensure_csrf_cookie
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@require_http_methods(VIEW_METHODS)
 def private_messages_view(request):
     if request.method == 'POST':
         return _handle_private_message_post(request)
@@ -213,113 +366,148 @@ def private_messages_view(request):
 
 @login_required
 @ensure_csrf_cookie
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@require_http_methods(VIEW_METHODS)
 def conversation_view(request, username):
     other = get_object_or_404(User, username=username)
     if other.pk == request.user.pk:
         messages.error(request, 'You cannot send a message to yourself!')
         return redirect('private_messages')
+    if other.banned or not other.is_active or is_blocked_between(request.user, other):
+        messages.error(request, 'This conversation is unavailable.')
+        return redirect('private_messages')
     if request.method == 'POST':
         return _handle_private_message_post(request, other=other)
+
     mark_thread_read(request.user, other)
-    thread = list(thread_queryset(request.user, other))
+    page_size = settings.PM_PAGE_SIZE
+    batch = list(thread_queryset(request.user, other).order_by('-id')[:page_size + 1])
+    has_older = len(batch) > page_size
+    thread = list(reversed(batch[:page_size]))
+    next_before_id = thread[0].id if has_older and thread else None
     return render(
         request,
         'private_messages.html',
-        _inbox_context(request, other=other, thread=thread),
+        _inbox_context(
+            request,
+            other=other,
+            thread=thread,
+            has_older=has_older,
+            next_before_id=next_before_id,
+        ),
     )
 
 
-def _handle_private_message_post(request, other=None):
-    form = PrivateMessageForm(request.POST, user=request.user)
-    files = request.FILES.getlist('pm_images')
-    fallback = 'private_messages'
-    if other is not None:
-        fallback = 'conversation'
-    if files and not validate_uploaded_images(files):
-        messages.error(request, 'Invalid file type for private message image.')
-        if other is not None:
-            return redirect('conversation', username=other.username)
-        return redirect('private_messages')
-    if form.is_valid():
-        receiver = form.cleaned_data['receiver']
-        text = form.cleaned_data['text']
-        if not text and not files:
-            messages.error(request, 'Message cannot be empty!')
-            return redirect('conversation', username=receiver.username)
-        try:
-            _send_private_message(request, receiver, text, files)
-        except OSError:
-            messages.error(request, 'Error uploading private message image!')
-            return redirect('conversation', username=receiver.username)
-        return redirect('conversation', username=receiver.username)
-    for error in form.errors.values():
-        messages.error(request, error[0])
-    if other is not None:
-        return redirect('conversation', username=other.username)
-    return redirect(fallback)
-
-
-@ensure_csrf_cookie
 @require_http_methods(['GET', 'HEAD', 'POST'])
 def api_private_messages(request):
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'unauthorized'}, status=401)
 
-    if request.method == 'GET':
+    if request.method in ('GET', 'HEAD'):
         other_name = (request.GET.get('with') or '').strip()
         if not other_name:
             return JsonResponse({'error': 'with is required'}, status=400)
-        other = User.objects.filter(username=other_name).first()
+        other = User.objects.filter(username=other_name, is_active=True, banned=False).first()
         if other is None:
             return JsonResponse({'error': 'user not found'}, status=404)
+        if other.pk == request.user.pk:
+            return JsonResponse({'error': 'cannot view self thread'}, status=400)
+        if is_blocked_between(request.user, other):
+            return JsonResponse({'error': 'conversation unavailable'}, status=403)
+
+        since_raw = request.GET.get('since_id')
+        before_raw = request.GET.get('before_id')
+        if since_raw is not None and before_raw is not None:
+            return JsonResponse({'error': 'since_id and before_id are mutually exclusive'}, status=400)
+
+        page_size = settings.PM_PAGE_SIZE
         qs = thread_queryset(request.user, other)
-        since_id = request.GET.get('since_id')
-        if since_id is not None:
+        has_more = False
+        if since_raw is not None:
             try:
-                qs = qs.filter(id__gt=int(since_id))
+                since_id = int(since_raw)
+                if since_id < 0:
+                    raise ValueError
             except (TypeError, ValueError):
-                pass
-        mark_thread_read(request.user, other)
-        items = [serialize_private_message(pm) for pm in qs]
-        return JsonResponse(items, safe=False)
+                return JsonResponse({'error': 'invalid since_id'}, status=400)
+            batch = list(qs.filter(id__gt=since_id).order_by('id')[:page_size + 1])
+            has_more = len(batch) > page_size
+            items = batch[:page_size]
+            mark_thread_read(request.user, other)
+        elif before_raw is not None:
+            try:
+                before_id = int(before_raw)
+                if before_id < 1:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return JsonResponse({'error': 'invalid before_id'}, status=400)
+            batch = list(qs.filter(id__lt=before_id).order_by('-id')[:page_size + 1])
+            has_more = len(batch) > page_size
+            items = list(reversed(batch[:page_size]))
+        else:
+            batch = list(qs.order_by('-id')[:page_size + 1])
+            has_more = len(batch) > page_size
+            items = list(reversed(batch[:page_size]))
+            mark_thread_read(request.user, other)
+
+        return JsonResponse({
+            'results': [serialize_private_message(pm) for pm in items],
+            'has_more': has_more,
+        })
+
+    if is_rate_limited(request, 'pm'):
+        return JsonResponse(
+            {'error': 'Too many messages. Please try again later.'},
+            status=429,
+            headers={'Retry-After': str(settings.RATE_LIMITS['pm'][1])},
+        )
 
     files = []
-    hide_from = []
     if request.content_type and request.content_type.startswith('multipart/form-data'):
         receiver_name = (request.POST.get('receiver') or '').strip()
         text = normalize_newlines(request.POST.get('message') or request.POST.get('text') or '').strip()
-        files = request.FILES.getlist('pm_images') or request.FILES.getlist('images')
-        hide_from = request.POST.getlist('hide_from')
+        files = request.FILES.getlist('images') or request.FILES.getlist('pm_images')
     else:
         try:
             data = json.loads(request.body.decode('utf-8') or '{}')
         except (json.JSONDecodeError, UnicodeDecodeError):
-            data = {}
-        receiver_name = (data.get('receiver') or '').strip()
-        text = normalize_newlines(data.get('message') or '').strip()
-        hide_from = data.get('hide_from', []) or []
+            return JsonResponse({'error': 'invalid JSON body'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON body must be an object'}, status=400)
+        receiver_name = (str(data.get('receiver') or '')).strip()
+        text = normalize_newlines(str(data.get('message') or '')).strip()
 
-    if files and not validate_uploaded_images(files):
-        return JsonResponse({'error': 'invalid file type'}, status=400)
-    if not receiver_name or (not text and not files):
-        return JsonResponse({'error': 'receiver and message required'}, status=400)
+    if not receiver_name:
+        return JsonResponse({'error': 'receiver is required'}, status=400)
     if receiver_name == request.user.username:
         return JsonResponse({'error': 'cannot send message to yourself'}, status=400)
-    receiver = User.objects.filter(username=receiver_name).first()
-    if not receiver:
+    if len(text) > PRIVATE_MESSAGE_MAX_LENGTH:
+        return JsonResponse({'error': 'message is too long'}, status=400)
+
+    receiver = User.objects.filter(username=receiver_name, is_active=True, banned=False).first()
+    if receiver is None:
         return JsonResponse({'error': 'user not found'}, status=404)
+    if is_blocked_between(request.user, receiver):
+        return JsonResponse({'error': 'cannot message this user'}, status=403)
 
     try:
-        pm = _send_private_message(request, receiver, text, files)
-        hidden_users = User.objects.filter(username__in=hide_from)
-        if hidden_users:
-            pm.hidden_from.set(hidden_users)
-        pm = thread_queryset(request.user, receiver).get(pk=pm.pk)
+        normalized_files = normalize_image_list(
+            files,
+            max_images=settings.MAX_IMAGES_PER_PM,
+        )
+    except ValidationError as exc:
+        return JsonResponse({'error': '; '.join(exc.messages)}, status=400)
+
+    if not text and not normalized_files:
+        return JsonResponse({'error': 'message or image required'}, status=400)
+
+    try:
+        pm = _create_private_message(request.user, receiver, text, normalized_files)
+        pm = PrivateMessage.objects.select_related('sender', 'receiver').prefetch_related('images').get(pk=pm.pk)
         payload = serialize_private_message(pm)
         payload['status'] = 'success'
         return JsonResponse(payload, status=201)
     except Exception:
+        logger.exception('Failed to send private message via API')
         return JsonResponse({'error': 'failed to send message'}, status=500)
 
 
@@ -329,73 +517,68 @@ def about(request):
 
 @login_required
 @require_POST
+@ratelimit('post')
 def post_message(request):
-    form = MessageForm(request.POST, user=request.user)
-    files = request.FILES.getlist('images')
-    if files and not validate_uploaded_images(files):
-        messages.error(request, 'Invalid file type. Only PNG, JPG, JPEG, and GIF files are allowed.')
-        return redirect_back(request)
+    form = MessageForm(
+        data=request.POST,
+        files=request.FILES,
+        user=request.user,
+    )
     if not form.is_valid():
-        for error in form.errors.values():
-            messages.error(request, error[0])
+        _flash_form_errors(request, form)
         return redirect_back(request)
 
-    msg = Message.objects.create(
-        author=request.user,
-        text=form.cleaned_data['text'],
-    )
-    hidden_users = form.cleaned_data.get('hidden_from')
-    if hidden_users:
-        msg.hidden_from.set(hidden_users)
     try:
-        _save_message_images(msg, files)
-    except OSError:
-        messages.error(request, 'Error uploading image!')
+        _create_message_with_images(
+            request.user,
+            form.cleaned_data['text'],
+            form.cleaned_data['hidden_from'],
+            form.cleaned_data['images'],
+        )
+    except Exception:
+        logger.exception('Failed to create message')
+        messages.error(request, 'Could not save your post. Please try again.')
         return redirect_back(request)
+
     messages.success(request, 'Message posted successfully!')
     return redirect_back(request)
 
 
 @login_required
 @require_POST
+@ratelimit('social')
 def like_message(request, pk):
-    msg = get_object_or_404(Message, pk=pk)
-    if msg.hidden_from.filter(pk=request.user.pk).exists():
-        messages.error(request, 'You cannot like a message hidden from you!')
-        return redirect_back(request)
-    if msg.liked_by.filter(pk=request.user.pk).exists():
-        msg.liked_by.remove(request.user)
-        messages.info(request, 'Message unliked!')
-    else:
-        msg.liked_by.add(request.user)
-        messages.success(request, 'Message liked!')
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    with transaction.atomic():
+        if msg.liked_by.filter(pk=request.user.pk).exists():
+            msg.liked_by.remove(request.user)
+            messages.info(request, 'Message unliked!')
+        else:
+            msg.liked_by.add(request.user)
+            messages.success(request, 'Message liked!')
     return redirect_back(request)
 
 
 @login_required
 @require_POST
+@ratelimit('social')
 def favorite_message(request, pk):
-    msg = get_object_or_404(Message, pk=pk)
-    if request.user.favorite_messages.filter(pk=msg.pk).exists():
-        messages.info(request, 'Message is already in favorites!')
-    else:
-        request.user.favorite_messages.add(msg)
-        messages.success(request, 'Message added to favorites!')
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    msg.favorited_by.add(request.user)
+    messages.success(request, 'Message added to favorites!')
     return redirect_back(request)
 
 
 @login_required
 def favorites(request):
-    posts = (
-        _visible_messages()
-        .filter(favorited_by=request.user)
-        .order_by('-timestamp', '-id')
-    )
+    posts_qs = visible_messages_for(request.user).filter(favorited_by=request.user).order_by('-timestamp', '-id')
+    page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
     return render(
         request,
         'favorites.html',
         {
-            'posts': posts,
+            'posts': page_obj,
+            'page_obj': page_obj,
             'reply_form': ReplyForm(),
         },
     )
@@ -403,24 +586,22 @@ def favorites(request):
 
 @login_required
 @require_POST
+@ratelimit('social')
 def unfavorite_message(request, pk):
-    msg = get_object_or_404(Message, pk=pk)
-    if request.user.favorite_messages.filter(pk=msg.pk).exists():
-        request.user.favorite_messages.remove(msg)
-        messages.success(request, 'Message removed from favorites!')
-    else:
-        messages.info(request, 'Message was not in favorites!')
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    msg.favorited_by.remove(request.user)
+    messages.success(request, 'Message removed from favorites!')
     return redirect_back(request, fallback='favorites')
 
 
 @login_required
 @require_POST
+@ratelimit('reply')
 def reply(request, pk):
-    msg = get_object_or_404(Message, pk=pk)
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     form = ReplyForm(request.POST)
     if not form.is_valid():
-        for error in form.errors.values():
-            messages.error(request, error[0])
+        _flash_form_errors(request, form)
         return redirect_back(request)
     Reply.objects.create(message=msg, author=request.user, text=form.cleaned_data['text'])
     messages.success(request, 'Reply posted successfully!')
@@ -434,32 +615,88 @@ def delete_message(request, pk):
     if msg.author_id != request.user.id and not request.user.is_staff:
         messages.error(request, 'You can only delete your own messages!')
         return redirect_back(request)
-    msg.delete()
+    with transaction.atomic():
+        msg.delete()
+        Hashtag.objects.filter(messages__isnull=True).delete()
     messages.success(request, 'Message deleted successfully!')
     return redirect_back(request)
 
 
 @login_required
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@require_http_methods(VIEW_METHODS)
 def edit_message(request, pk):
-    msg = get_object_or_404(message_queryset(), pk=pk)
+    msg = get_object_or_404(
+        Message.objects.select_related('author').prefetch_related('images'),
+        pk=pk,
+    )
     if msg.author_id != request.user.id:
         messages.error(request, 'You can only edit your own messages!')
         return redirect_back(request)
+
     back_url = safe_back_url(request)
-    form = EditMessageForm(request.POST or None, initial={'text': msg.text})
+    initial = {
+        'text': msg.text,
+        'hidden_from': list(msg.hidden_from.values_list('pk', flat=True)),
+    }
     if request.method == 'POST':
+        valid_image_ids = {img.pk for img in msg.images.all()}
+        remove_ids = set()
+        for raw in request.POST.getlist('remove_images'):
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if value in valid_image_ids:
+                remove_ids.add(value)
+        remaining_count = len(valid_image_ids - remove_ids)
+        form = EditMessageForm(
+            request.POST,
+            request.FILES,
+            user=request.user,
+            initial=initial,
+            existing_image_count=remaining_count,
+        )
         if form.is_valid():
-            msg.text = form.cleaned_data['text']
-            msg.save(update_fields=['text'])
+            saved_files = []
+            try:
+                with transaction.atomic():
+                    msg.text = form.cleaned_data['text']
+                    msg.save(update_fields=['text'])
+                    msg.hidden_from.set(form.cleaned_data['hidden_from'])
+                    sync_message_tags_and_mentions(msg)
+                    MessageImage.objects.filter(message=msg, pk__in=remove_ids).delete()
+                    _save_new_images(
+                        MessageImage,
+                        'message',
+                        msg,
+                        form.cleaned_data['images'],
+                        saved_files,
+                    )
+                    Hashtag.objects.filter(messages__isnull=True).delete()
+            except Exception:
+                logger.exception('Failed to edit message %s', pk)
+                _cleanup_saved_files(saved_files)
+                messages.error(request, 'Could not save changes. Please try again.')
+                query = urlencode({'next': back_url})
+                return redirect(f'{request.path}?{query}')
             messages.success(request, 'Message edited successfully!')
             return redirect_back(request)
-        messages.error(request, 'Message cannot be empty!')
-        return redirect_back(request)
+    else:
+        form = EditMessageForm(
+            user=request.user,
+            initial=initial,
+            existing_image_count=msg.images.count(),
+        )
+
     return render(
         request,
         'edit_message.html',
-        {'message': msg, 'form': form, 'back_url': back_url},
+        {
+            'message': msg,
+            'form': form,
+            'back_url': back_url,
+            'existing_images': msg.images.all(),
+        },
     )
 
 
@@ -476,21 +713,21 @@ def delete_reply(request, pk):
 
 
 @login_required
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@require_http_methods(VIEW_METHODS)
 def edit_reply(request, pk):
     reply_obj = get_object_or_404(Reply.objects.select_related('author', 'message'), pk=pk)
     if reply_obj.author_id != request.user.id:
         messages.error(request, 'You can only edit your own replies!')
         return redirect_back(request)
     back_url = safe_back_url(request)
-    form = EditReplyForm(request.POST or None, initial={'text': reply_obj.text})
-    if request.method == 'POST':
-        if form.is_valid():
-            reply_obj.text = form.cleaned_data['text']
-            reply_obj.save(update_fields=['text'])
-            messages.success(request, 'Reply edited successfully!')
-            return redirect_back(request)
-        messages.error(request, 'Reply cannot be empty!')
+    form = EditReplyForm(
+        request.POST if request.method == 'POST' else None,
+        initial={'text': reply_obj.text},
+    )
+    if request.method == 'POST' and form.is_valid():
+        reply_obj.text = form.cleaned_data['text']
+        reply_obj.save(update_fields=['text'])
+        messages.success(request, 'Reply edited successfully!')
         return redirect_back(request)
     return render(
         request,
@@ -504,32 +741,55 @@ def edit_reply(request, pk):
 
 
 @login_required
-@require_http_methods(['GET', 'HEAD', 'POST'])
+@require_http_methods(VIEW_METHODS)
 def my_profile(request):
     user = request.user
-    form = ProfileForm(request.POST or None, request.FILES or None, instance=user)
     if request.method == 'POST':
-        old_picture = user.profile_picture.name if user.profile_picture else ''
+        old_storage = user.profile_picture.storage if user.profile_picture else None
+        old_name = user.profile_picture.name if user.profile_picture else ''
+        form = ProfileForm(request.POST, request.FILES, instance=user)
         if form.is_valid():
-            updated = form.save(commit=False)
-            new_picture = form.cleaned_data.get('profile_picture')
-            if old_picture and new_picture and getattr(new_picture, 'name', None) and old_picture != updated.profile_picture.name:
-                user.profile_picture.delete(save=False)
-            updated.save()
-            messages.success(request, 'Profile updated successfully!')
-            return redirect('my_profile')
-        for error in form.errors.values():
-            messages.error(request, error[0])
-        return redirect('my_profile')
+            updated = None
+            try:
+                with transaction.atomic():
+                    updated = form.save(commit=False)
+                    updated.save()
+                    new_name = updated.profile_picture.name if updated.profile_picture else ''
+                    if old_name and old_name != new_name and old_storage is not None:
+                        schedule_file_deletion(old_storage, old_name)
+            except Exception:
+                logger.exception('Failed to update profile for user %s', user.pk)
+                if (
+                    updated is not None
+                    and updated.profile_picture
+                    and updated.profile_picture.name
+                    and updated.profile_picture.name != old_name
+                    and getattr(updated.profile_picture, '_committed', False)
+                ):
+                    delete_stored_file(updated.profile_picture.storage, updated.profile_picture.name)
+                messages.error(request, 'Could not update your profile. Please try again.')
+            else:
+                messages.success(request, 'Profile updated successfully!')
+                return redirect('my_profile')
+        profile_user = User.objects.get(pk=user.pk)
+    else:
+        form = ProfileForm(instance=user)
+        profile_user = user
 
-    posts = _visible_messages().filter(author=user).order_by('-timestamp', '-id')
+    posts_qs = visible_messages_for(user).filter(author=user).order_by('-timestamp', '-id')
+    page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+    blocked_rows = list(
+        Block.objects.filter(blocker=user).select_related('blocked').order_by('created_at')
+    )
     return render(
         request,
         'my_profile.html',
         {
-            'profile_user': user,
-            'posts': posts,
+            'profile_user': profile_user,
+            'posts': page_obj,
+            'page_obj': page_obj,
             'form': form,
+            'blocked_users': blocked_rows,
         },
     )
 
@@ -537,17 +797,21 @@ def my_profile(request):
 @login_required
 def users_directory(request):
     user_list = (
-        User.objects.exclude(pk=request.user.pk)
-        .annotate(follower_count=Count('follower_users'))
-        .prefetch_related('follower_users', 'following')
+        active_community_users(request.user)
+        .annotate(
+            follower_count=Count('follower_users', distinct=True),
+            following_count=Count('following', distinct=True),
+        )
         .order_by('-follower_count', 'username')
     )
+    page_obj = paginate_queryset(request, user_list, settings.USERS_PER_PAGE)
     following_ids = set(request.user.following.values_list('id', flat=True))
     return render(
         request,
         'users_directory.html',
         {
-            'user_list': user_list,
+            'user_list': page_obj,
+            'page_obj': page_obj,
             'following_ids': following_ids,
         },
     )
@@ -555,11 +819,15 @@ def users_directory(request):
 
 @login_required
 @require_POST
+@ratelimit('social')
 def follow_user(request, username):
     if request.user.username == username:
         messages.error(request, 'You cannot follow yourself!')
         return redirect_back(request, fallback='users_directory')
     target = get_object_or_404(User, username=username)
+    if target.banned or not target.is_active or is_blocked_between(request.user, target):
+        messages.error(request, 'You cannot follow this user.')
+        return redirect_back(request, fallback='users_directory')
     request.user.following.add(target)
     messages.success(request, f'You are now following {username}!')
     return redirect_back(request, fallback='users_directory')
@@ -567,11 +835,38 @@ def follow_user(request, username):
 
 @login_required
 @require_POST
+@ratelimit('social')
 def unfollow_user(request, username):
     target = get_object_or_404(User, username=username)
     request.user.following.remove(target)
     messages.success(request, f'You have unfollowed {username}.')
     return redirect_back(request, fallback='users_directory')
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def block_user(request, username):
+    if request.user.username == username:
+        messages.error(request, 'You cannot block yourself!')
+        return redirect_back(request, fallback='users_directory')
+    target = get_object_or_404(User.objects.filter(is_active=True), username=username)
+    with transaction.atomic():
+        Block.objects.get_or_create(blocker=request.user, blocked=target)
+        request.user.following.remove(target)
+        target.following.remove(request.user)
+    messages.success(request, f'You blocked {username}.')
+    return redirect('users_directory')
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def unblock_user(request, username):
+    target = get_object_or_404(User, username=username)
+    Block.objects.filter(blocker=request.user, blocked=target).delete()
+    messages.success(request, f'You unblocked {username}.')
+    return redirect_back(request, fallback='my_profile')
 
 
 def page_not_found(request, exception):

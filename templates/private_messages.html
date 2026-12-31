@@ -55,7 +55,7 @@
                         <span class="conversation-copy">
                             <span class="conversation-top">
                                 <strong>{{ conv.user.username }}</strong>
-                                <time datetime="{{ conv.last_message.created_at|date:'c' }}">{{ conv.last_message.created_at|date:"H:i" }}</time>
+                                <time class="conversation-time" datetime="{{ conv.last_message.created_at|date:'c' }}">{{ conv.last_message.created_at|date:"H:i" }}</time>
                             </span>
                             <span class="conversation-preview">
                                 {% if conv.last_message.sender_id == request.user.id %}You: {% endif %}
@@ -101,50 +101,64 @@
                 </a>
             </header>
 
-            <div class="thread-messages" id="threadMessages" data-username="{{ request.user.username }}" data-other="{{ active_user.username }}">
-                {% if thread %}
-                    {% for msg in thread %}
-                        <article class="pm-box {% if msg.sender_id == request.user.id %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
-                            {% if msg.text %}
-                                <div class="pm-body">{{ msg.text|nl2br }}</div>
-                            {% endif %}
-                            {% if msg.images.all %}
+            <div
+                class="thread-messages"
+                id="threadMessages"
+                data-username="{{ request.user.username }}"
+                data-other="{{ active_user.username }}"
+                data-api-url="{% url 'api_private_messages' %}"
+                data-inbox-url="{% url 'private_messages' %}"
+            >
+                <button
+                    type="button"
+                    id="loadOlderBtn"
+                    class="btn btn-outline btn-sm load-older-btn"
+                    data-before-id="{{ next_before_id|default:'' }}"
+                    {% if not has_older %}hidden{% endif %}
+                >Load older messages</button>
+                {% for msg in thread %}
+                    <article class="pm-box {% if msg.sender_id == request.user.id %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
+                        {% if msg.text %}
+                            <div class="pm-body">{{ msg.text|linebreaksbr }}</div>
+                        {% endif %}
+                        {% with images=msg.images.all %}
+                            {% if images %}
                                 <div class="pm-images">
-                                    {% for img in msg.images.all %}
+                                    {% for img in images %}
                                         <div class="message-image">
-                                            <img src="{{ img.image.url }}" alt="Private message image" loading="lazy">
+                                            <img src="{{ img.image.url }}" alt="Private message image" loading="lazy" decoding="async">
                                         </div>
                                     {% endfor %}
                                 </div>
                             {% endif %}
-                            <time class="pm-time" datetime="{{ msg.created_at|date:'c' }}">{{ msg.created_at|date:"H:i" }}</time>
-                        </article>
-                    {% endfor %}
-                {% else %}
+                        {% endwith %}
+                        <time class="pm-time" datetime="{{ msg.created_at|date:'c' }}">{{ msg.created_at|date:"H:i" }}</time>
+                    </article>
+                {% empty %}
                     <div class="empty-state thread-empty" id="threadEmpty">
                         <i class="far fa-comment-dots" aria-hidden="true"></i>
                         <h3>No messages yet</h3>
                         <p>Say hello to {{ active_user.username }}.</p>
                     </div>
-                {% endif %}
+                {% endfor %}
             </div>
 
             <form id="pmForm" class="thread-composer" method="POST" action="{% url 'conversation' username=active_user.username %}" enctype="multipart/form-data">
                 {% csrf_token %}
                 <input type="hidden" name="receiver" id="selectedReceiver" value="{{ active_user.username }}">
-                <label class="file-picker thread-attach" for="pm_images">
+                <label class="file-picker thread-attach" for="pm_images" title="Attach images">
                     <i class="fas fa-image" aria-hidden="true"></i>
                     <span class="sr-only">Attach images</span>
-                    <input type="file" id="pm_images" name="pm_images" accept="image/*" multiple>
+                    <input type="file" id="pm_images" name="images" accept="image/png,image/jpeg,image/gif" multiple>
                 </label>
                 <label class="sr-only" for="pmMessage">Message</label>
-                <textarea name="text" id="pmMessage" rows="1" placeholder="Write a message..."></textarea>
+                <textarea name="text" id="pmMessage" rows="1" maxlength="{{ private_message_max_length }}" placeholder="Write a message..."></textarea>
                 <button type="submit" id="submitBtn" class="btn btn-primary thread-send" aria-label="Send message">
                     <i class="fas fa-paper-plane" aria-hidden="true"></i>
                 </button>
-                <span id="submitStatus" class="sr-only" role="status" aria-live="polite"></span>
+                <span id="submitStatus" class="composer-status" role="status" aria-live="polite"></span>
             </form>
-            <p class="thread-hint">Enter to send · Shift+Enter for a new line</p>
+            <p class="thread-hint">Enter to send · Shift+Enter for a new line · Up to {{ max_images_per_pm }} images ({{ max_image_size_mb }} MB each)</p>
         {% else %}
             <div class="empty-state thread-placeholder">
                 <i class="far fa-envelope" aria-hidden="true"></i>

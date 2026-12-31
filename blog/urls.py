@@ -1,3 +1,4 @@
+from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import views
@@ -8,13 +9,20 @@ urlpatterns = [
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
     path('password/change/', views.change_password, name='change_password'),
+    path('password-reset/', views.ThrottledPasswordResetView.as_view(), name='password_reset'),
+    path('password-reset/done/', auth_views.PasswordResetDoneView.as_view(), name='password_reset_done'),
+    path('password-reset/<uidb64>/<token>/', views.ThrottledPasswordResetConfirmView.as_view(), name='password_reset_confirm'),
+    path('password-reset/complete/', auth_views.PasswordResetCompleteView.as_view(), name='password_reset_complete'),
     path('about/', views.about, name='about'),
     path('users/', views.users_directory, name='users_directory'),
     path('users/<str:username>/follow/', views.follow_user, name='follow_user'),
     path('users/<str:username>/unfollow/', views.unfollow_user, name='unfollow_user'),
+    path('users/<str:username>/block/', views.block_user, name='block_user'),
+    path('users/<str:username>/unblock/', views.unblock_user, name='unblock_user'),
     path('users/<str:username>/', views.profile, name='profile'),
     path('profile/', views.my_profile, name='my_profile'),
     path('messages/new/', views.post_message, name='post'),
+    path('messages/<int:pk>/', views.post_detail, name='post_detail'),
     path('messages/<int:pk>/like/', views.like_message, name='like_message'),
     path('messages/<int:pk>/favorite/', views.favorite_message, name='favorite_message'),
     path('messages/<int:pk>/unfavorite/', views.unfavorite_message, name='unfavorite_message'),

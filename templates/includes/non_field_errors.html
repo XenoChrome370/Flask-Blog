@@ -1,0 +1,7 @@
+{% if form.non_field_errors %}
+    <div class="flashes error-summary" role="alert" tabindex="-1" data-error-summary>
+        {% for error in form.non_field_errors %}
+            <div class="flash error"><span>{{ error }}</span></div>
+        {% endfor %}
+    </div>
+{% endif %}

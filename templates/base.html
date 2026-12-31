@@ -7,13 +7,12 @@
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#070707">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
+    <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
-    <link rel="icon" href="{% static 'icon.png' %}" type="image/png">
-    <link rel="shortcut icon" href="{% static 'favicon.ico' %}" type="image/ico">
+    <link rel="icon" type="image/png" sizes="512x512" href="{% static 'icon.png' %}">
+    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
     <title>{% block title %}Message Board{% endblock %}</title>
     {% block head %}{% endblock %}
 </head>
@@ -72,14 +71,15 @@
     </main>
 
     <footer class="site-footer">
-        <p>Copyright &copy; 2025 William Yao. All rights reserved.</p>
+        <p>Copyright &copy; {% now "Y" %} William Yao. All rights reserved.</p>
     </footer>
 
     {% if request.user.is_authenticated %}
         {% include 'navbar.html' %}
     {% endif %}
 
-    <script src="{% static 'js/password_toggle.js' %}?v=2"></script>
+    <script src="{% static 'js/password_toggle.js' %}"></script>
+    <script src="{% static 'js/main.js' %}"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

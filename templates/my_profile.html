@@ -22,13 +22,13 @@
     </div>
 
     <div class="profile-info">
-        <h1>{{ profile_user.username }}</h1>
+        <h2 class="profile-username">{{ profile_user.username }}</h2>
         {% if profile_user.bio %}
             <p class="profile-bio">{{ profile_user.bio }}</p>
         {% endif %}
         <div class="profile-stats">
             <div class="stat-box">
-                <span class="stat-number">{{ posts|length }}</span>
+                <span class="stat-number">{{ page_obj.paginator.count }}</span>
                 <span class="stat-label">Posts</span>
             </div>
             <div class="stat-box">
@@ -55,99 +55,70 @@
 <div class="profile-panels">
     <section class="panel card profile-edit-section">
         <h3><i class="fas fa-user-pen" aria-hidden="true"></i> Edit Profile</h3>
-        <form method="POST" enctype="multipart/form-data">
+        {% include 'includes/non_field_errors.html' with form=form %}
+        <form method="POST" enctype="multipart/form-data" class="form-stack">
             {% csrf_token %}
-            <div class="form-group">
-                <label for="{{ form.bio.id_for_label }}">Bio</label>
-                <textarea name="bio" id="{{ form.bio.id_for_label }}" placeholder="Tell us about yourself..." rows="4">{{ profile_user.bio }}</textarea>
-            </div>
-
-            <div class="form-group">
-                <label for="{{ form.profile_picture.id_for_label }}">Profile picture</label>
-                <input type="file" name="profile_picture" id="{{ form.profile_picture.id_for_label }}" accept="image/*">
-                <small>Upload a PNG, JPG, JPEG, or GIF image.</small>
-            </div>
-
+            {% include 'includes/field.html' with field=form.bio %}
+            {% include 'includes/field.html' with field=form.email %}
+            {% include 'includes/field.html' with field=form.profile_picture %}
+            <small class="field-hint">Profile picture files must be {{ max_image_size_mb }} MB or smaller and are resized automatically without location metadata. Add an email so you can reset a forgotten password.</small>
             <button type="submit" class="btn btn-primary">Update Profile</button>
         </form>
     </section>
 
     <section class="panel card profile-post-section">
         <h3><i class="fas fa-paper-plane" aria-hidden="true"></i> Post a Message</h3>
-        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data">
+        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" class="form-stack">
             {% csrf_token %}
             {% include 'next_field.html' %}
-            <div class="form-group">
+            <div class="field">
                 <label for="profile-message">Message</label>
-                <textarea name="text" id="profile-message" required placeholder="Share something..."></textarea>
+                <textarea name="text" id="profile-message" maxlength="{{ message_max_length }}" required placeholder="Share something..."></textarea>
             </div>
-
-            <div class="form-group">
-                <label for="images">Add images (optional)</label>
-                <input type="file" name="images" id="images" accept="image/*" multiple>
+            <div class="field">
+                <label for="profile-images">Add images (optional)</label>
+                <input type="file" name="images" id="profile-images" accept="image/png,image/jpeg,image/gif" multiple>
+                <small class="field-hint">Up to {{ max_images_per_post }} images, {{ max_image_size_mb }} MB each.</small>
             </div>
-
             <button type="submit" class="btn btn-primary">Post Message</button>
         </form>
     </section>
 </div>
 
-<div class="section-head">
-    <h2>Your posts</h2>
-    {% if posts %}
-        <span class="count-pill">{{ posts|length }} post{% if posts|length != 1 %}s{% endif %}</span>
-    {% endif %}
-</div>
-
-<section class="my-messages-section">
-    {% if posts %}
-        <div class="messages-list">
-            {% for msg in posts %}
-                <article class="message">
-                    {% if msg.images.all %}
-                        <div class="message-image">
-                            {% for img in msg.images.all %}
-                                <img src="{{ img.image.url }}" alt="Image attached to post" loading="lazy">
-                            {% endfor %}
-                        </div>
-                    {% endif %}
-
-                    <div class="message-content">
-                        <span class="author-name">{{ msg.author.username }}</span>
-                        <span class="message-text">{{ msg.text|nl2br }}</span>
-
-                        <div class="post-meta">
-                            <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
-                            <span class="post-meta-separator">|</span>
-
-                            <span class="likers-info">
-                                {% if msg|favorited_by_user:request.user %}
-                                    <i class="fas fa-heart" aria-hidden="true"></i>
-                                {% endif %}
-                                {{ msg.liked_by.count }} Like{% if msg.liked_by.count != 1 %}s{% endif %}
-                            </span>
-
-                            <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="edit-btn">
-                                <i class="fas fa-pen" aria-hidden="true"></i> Edit
-                            </a>
-                            <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
-                                {% csrf_token %}
-                                {% include 'next_field.html' %}
-                                <button type="submit" class="delete-btn">
-                                    <i class="fas fa-trash" aria-hidden="true"></i> Delete
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                </article>
+{% if blocked_users %}
+    <section class="panel card blocked-panel" aria-labelledby="blockedTitle">
+        <h3 id="blockedTitle"><i class="fas fa-user-slash" aria-hidden="true"></i> Blocked users</h3>
+        <div class="blocked-list">
+            {% for row in blocked_users %}
+                <div class="blocked-row">
+                    <a href="{% url 'profile' username=row.blocked.username %}">{{ row.blocked.username }}</a>
+                    <form method="POST" action="{% url 'unblock_user' username=row.blocked.username %}">
+                        {% csrf_token %}
+                        {% include 'next_field.html' %}
+                        <button type="submit" class="btn btn-outline btn-sm">Unblock</button>
+                    </form>
+                </div>
             {% endfor %}
         </div>
-    {% else %}
+    </section>
+{% endif %}
+
+<div class="section-head">
+    <h2>Your posts</h2>
+    <span class="count-pill">{{ page_obj.paginator.count }} post{% if page_obj.paginator.count != 1 %}s{% endif %}</span>
+</div>
+
+<section class="feed" aria-label="Your posts">
+    {% for msg in posts %}
+        {% include 'includes/post_card.html' with msg=msg %}
+    {% empty %}
         <div class="empty-state">
             <i class="far fa-comments" aria-hidden="true"></i>
             <h3>No posts yet</h3>
             <p>You haven't posted any messages yet. Use the composer above to share your first one.</p>
         </div>
-    {% endif %}
+    {% endfor %}
 </section>
+
+{% include 'includes/pagination.html' %}
 {% endblock %}

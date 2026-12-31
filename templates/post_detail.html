@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load blog_extras %}
+
+{% block title %}Post by {{ msg.author.username }} | Message Board{% endblock %}
+{% block page_class %}page-feed{% endblock %}
+
+{% block content %}
+    <div class="page-head">
+        <div class="page-head-main">
+            <p class="eyebrow">Post</p>
+            <h1>Post by {{ msg.author.username }}</h1>
+        </div>
+        <div class="toolbar">
+            <a href="{{ back_url }}" class="btn btn-ghost">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
+            </a>
+        </div>
+    </div>
+
+    <section class="feed" aria-label="Post thread">
+        {% include 'includes/post_card.html' with msg=msg detail_page=True %}
+    </section>
+{% endblock %}

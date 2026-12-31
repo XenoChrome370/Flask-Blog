@@ -1,1 +1,1 @@
-<input type="hidden" name="next" value="{{ request.get_full_path }}">
+<input type="hidden" name="next" value="{{ next_override|default:request.get_full_path }}">

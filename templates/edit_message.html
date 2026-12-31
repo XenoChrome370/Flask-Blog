@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}Edit Message | Message Board{% endblock %}
 
@@ -7,6 +8,7 @@
     <div class="page-head-main">
         <p class="eyebrow">Edit</p>
         <h1>Edit Message</h1>
+        <p class="page-subtitle">Posted by {{ message.author.username }} on <time datetime="{{ message.timestamp|date:'c' }}" data-localize>{{ message.timestamp|date:"F d, Y" }}</time>.</p>
     </div>
     <div class="toolbar">
         <a href="{{ back_url }}" class="btn btn-ghost">
@@ -17,35 +19,45 @@
 
 <div class="edit-wrap">
     <section class="panel card">
-        <form method="POST" action="{% url 'edit_message' pk=message.pk %}">
+        {% include 'includes/non_field_errors.html' with form=form %}
+        <form method="POST" enctype="multipart/form-data" action="{% url 'edit_message' pk=message.pk %}" class="form-stack">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ back_url }}">
+            {% include 'includes/field.html' with field=form.text %}
+
+            {% if existing_images %}
+                <fieldset class="field image-remove-fieldset">
+                    <legend>Current images (check to remove)</legend>
+                    <div class="existing-image-grid">
+                        {% for img in existing_images %}
+                            <label class="existing-image-item" for="remove-image-{{ img.pk }}">
+                                <img src="{{ img.image.url }}" alt="Attached image" loading="lazy" class="edit-thumb">
+                                <span class="existing-image-check">
+                                    <input type="checkbox" name="remove_images" value="{{ img.pk }}" id="remove-image-{{ img.pk }}"> Remove
+                                </span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+            {% endif %}
+
             <div class="field">
-                <label for="message">Message text</label>
-                <textarea name="text" id="message" required style="min-height: 180px;">{{ message.text }}</textarea>
+                <label for="{{ form.images.id_for_label }}">Add images</label>
+                {{ form.images }}
+                {{ form.images.errors }}
+                <small class="field-hint">Keep at most {{ max_images_per_post }} images total ({{ max_image_size_mb }} MB each).</small>
             </div>
 
-            <div class="toolbar" style="margin-top: 14px;">
+            {% include 'includes/field.html' with field=form.hidden_from %}
+            <small class="field-hint">Hold Ctrl/Cmd to select multiple people. Changing this updates who can see the post.</small>
+
+            <div class="toolbar edit-actions-row">
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-check" aria-hidden="true"></i> Save Changes
                 </button>
                 <a href="{{ back_url }}" class="btn btn-secondary">Cancel</a>
             </div>
         </form>
-    </section>
-
-    <section class="panel card edit-info">
-        <h3>Original message info</h3>
-        <p><strong>Posted by:</strong> {{ message.author.username }}</p>
-        <p><strong>Posted on:</strong> {{ message.timestamp|date:"F d, Y" }}, at {{ message.timestamp|date:"H:i" }}</p>
-        {% if message.images.all %}
-            <p><strong>Images in this post:</strong></p>
-            <div class="message-image">
-                {% for img in message.images.all %}
-                    <img src="{{ img.image.url }}" alt="Image attached to post" loading="lazy" style="max-height: 180px;">
-                {% endfor %}
-            </div>
-        {% endif %}
     </section>
 </div>
 {% endblock %}

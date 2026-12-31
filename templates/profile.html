@@ -25,14 +25,14 @@
         {% endif %}
     </div>
     <div class="profile-info">
-        <h1>{{ profile_user.username }}</h1>
+        <h2 class="profile-username">{{ profile_user.username }}</h2>
         {% if profile_user.bio %}
             <p class="profile-bio">{{ profile_user.bio }}</p>
         {% endif %}
         <div class="profile-stats">
             <div class="stat-box">
-                <span class="stat-number">{{ posts|length }}</span>
-                <span class="stat-label">Posts</span>
+                <span class="stat-number">{{ page_obj.paginator.count }}</span>
+                <span class="stat-label">Visible posts</span>
             </div>
             <div class="stat-box">
                 <span class="stat-number">{{ profile_user.follower_users.count }}</span>
@@ -43,35 +43,68 @@
                 <span class="stat-label">Following</span>
             </div>
         </div>
-        {% if request.user.is_authenticated and request.user.pk != profile_user.pk %}
+        {% if request.user.pk != profile_user.pk %}
             <div class="profile-follow-actions">
-                {% if is_following %}
-                    <form method="POST" action="{% url 'unfollow_user' username=profile_user.username %}">
+                {% if not profile_blocked %}
+                    {% if is_following %}
+                        <form method="POST" action="{% url 'unfollow_user' username=profile_user.username %}">
+                            {% csrf_token %}
+                            {% include 'next_field.html' %}
+                            <button type="submit" class="btn btn-unfollow">Unfollow</button>
+                        </form>
+                    {% else %}
+                        <form method="POST" action="{% url 'follow_user' username=profile_user.username %}">
+                            {% csrf_token %}
+                            {% include 'next_field.html' %}
+                            <button type="submit" class="btn btn-follow">Follow</button>
+                        </form>
+                    {% endif %}
+                    <a href="{% url 'conversation' username=profile_user.username %}" class="btn btn-outline">
+                        <i class="fas fa-envelope" aria-hidden="true"></i> Message
+                    </a>
+                {% endif %}
+                {% if is_blocked_by_me %}
+                    <form method="POST" action="{% url 'unblock_user' username=profile_user.username %}">
                         {% csrf_token %}
                         {% include 'next_field.html' %}
-                        <button type="submit" class="btn btn-unfollow">Unfollow</button>
+                        <button type="submit" class="btn btn-outline">Unblock</button>
                     </form>
                 {% else %}
-                    <form method="POST" action="{% url 'follow_user' username=profile_user.username %}">
+                    <form method="POST" action="{% url 'block_user' username=profile_user.username %}" data-confirm="Block {{ profile_user.username }}? You will no longer see each other's posts, follow each other, or send private messages.">
                         {% csrf_token %}
-                        {% include 'next_field.html' %}
-                        <button type="submit" class="btn btn-follow">Follow</button>
+                        <button type="submit" class="btn btn-outline-danger">Block</button>
                     </form>
                 {% endif %}
-                <a href="{% url 'conversation' username=profile_user.username %}" class="btn btn-outline">
-                    <i class="fas fa-envelope" aria-hidden="true"></i> Message
-                </a>
             </div>
         {% endif %}
     </div>
 </section>
 
-{% if notifications %}
+{% if profile_blocked %}
     <div class="flashes">
-        {% for note in notifications %}
-            <div class="flash info"><span>{{ note }}</span></div>
-        {% endfor %}
+        <div class="flash info"><span>Posts, follows, and messages between you and this user are hidden because of a block.</span></div>
     </div>
+{% endif %}
+
+{% if request.user.pk == profile_user.pk %}
+    <section class="panel card mentions-panel" aria-labelledby="mentionsTitle">
+        <h2 id="mentionsTitle"><i class="fas fa-at" aria-hidden="true"></i> Recent mentions</h2>
+        {% if recent_mentions %}
+            <div class="mention-list-items">
+                {% for m in recent_mentions %}
+                    <a class="mention-row" href="{% url 'post_detail' pk=m.pk %}">
+                        <span class="mention-row-top">
+                            <strong>{{ m.author.username }}</strong>
+                            <time datetime="{{ m.timestamp|date:'c' }}" data-localize>{{ m.timestamp|date:"M d, H:i" }}</time>
+                        </span>
+                        <span class="mention-preview">{{ m.text|truncatechars:120 }}</span>
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="muted">No recent mentions yet. Exact <strong>@{{ profile_user.username }}</strong> mentions appear here.</p>
+        {% endif %}
+    </section>
 {% endif %}
 
 <div class="profile-follow-info">
@@ -98,8 +131,8 @@
         </h3>
         {% if profile_user.following.all %}
             <div class="profile-follow-list">
-                {% for following in profile_user.following.all %}
-                    <a href="{% url 'profile' username=following.username %}">{{ following.username }}</a>
+                {% for followed in profile_user.following.all %}
+                    <a href="{% url 'profile' username=followed.username %}">{{ followed.username }}</a>
                 {% endfor %}
             </div>
         {% else %}
@@ -110,94 +143,20 @@
 
 <div class="section-head">
     <h2>Posts by {{ profile_user.username }}</h2>
-    {% if posts %}
-        <span class="count-pill">{{ posts|length }} post{% if posts|length != 1 %}s{% endif %}</span>
-    {% endif %}
+    <span class="count-pill">{{ page_obj.paginator.count }} post{% if page_obj.paginator.count != 1 %}s{% endif %}</span>
 </div>
 
-{% if posts %}
+<section class="feed" aria-label="Posts by {{ profile_user.username }}">
     {% for msg in posts %}
-        <article class="message">
-            <header class="message-header">
-                <a class="message-author" href="{% url 'profile' username=msg.author.username %}">
-                    {% if msg.author.profile_picture %}
-                        <img src="{{ msg.author.profile_picture.url }}" alt="{{ msg.author.username }}" class="post-avatar">
-                    {% else %}
-                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.author.username|slice:":1"|upper }}</span>
-                    {% endif %}
-                    <span class="author-meta">
-                        <strong class="author-name">{{ msg.author.username }}</strong>
-                        <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
-                    </span>
-                </a>
-            </header>
-
-            <div class="message-body">{{ msg.text|nl2br|hashtag_links }}</div>
-
-            {% if msg.images.all %}
-                <div class="message-image">
-                    {% for img in msg.images.all %}
-                        <img src="{{ img.image.url }}" alt="Image attached to post by {{ msg.author.username }}" loading="lazy">
-                    {% endfor %}
-                </div>
-            {% endif %}
-
-            <footer class="post-meta">
-                {% if request.user.is_authenticated %}
-                    <form action="{% url 'like_message' pk=msg.pk %}" method="post">
-                        {% csrf_token %}
-                        {% include 'next_field.html' %}
-                        <button type="submit" class="btn btn-sm {% if msg|liked_by_user:request.user %}btn-success{% else %}btn-outline-success{% endif %}">
-                            <i class="fas fa-heart" aria-hidden="true"></i>
-                            <span>{{ msg.liked_by.count }}</span>
-                            <span class="sr-only">likes</span>
-                        </button>
-                    </form>
-                {% else %}
-                    <span class="likers-info">{{ msg.liked_by.count }} Like{% if msg.liked_by.count != 1 %}s{% endif %}</span>
-                {% endif %}
-
-                <a href="{% url 'profile' username=msg.author.username %}">View profile</a>
-
-                {% if request.user.is_authenticated %}
-                    {% if msg|favorited_by_user:request.user %}
-                        <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}">
-                            {% csrf_token %}
-                            {% include 'next_field.html' %}
-                            <button type="submit" class="favorite-btn favorited">
-                                <i class="fas fa-star" aria-hidden="true"></i> Saved
-                            </button>
-                        </form>
-                    {% else %}
-                        <form method="POST" action="{% url 'favorite_message' pk=msg.pk %}">
-                            {% csrf_token %}
-                            {% include 'next_field.html' %}
-                            <button type="submit" class="favorite-btn">
-                                <i class="far fa-star" aria-hidden="true"></i> Save
-                            </button>
-                        </form>
-                    {% endif %}
-                    {% if msg.author_id == request.user.id %}
-                        <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="edit-btn">
-                            <i class="fas fa-pen" aria-hidden="true"></i> Edit
-                        </a>
-                        <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
-                            {% csrf_token %}
-                            {% include 'next_field.html' %}
-                            <button type="submit" class="delete-btn">
-                                <i class="fas fa-trash" aria-hidden="true"></i> Delete
-                            </button>
-                        </form>
-                    {% endif %}
-                {% endif %}
-            </footer>
-        </article>
+        {% include 'includes/post_card.html' with msg=msg %}
+    {% empty %}
+        <div class="empty-state">
+            <i class="far fa-comments" aria-hidden="true"></i>
+            <h3>{% if profile_blocked %}Posts unavailable{% else %}No posts yet{% endif %}</h3>
+            <p>{% if profile_blocked %}You can't view these posts because of a block.{% else %}{{ profile_user.username }} hasn't posted anything yet.{% endif %}</p>
+        </div>
     {% endfor %}
-{% else %}
-    <div class="empty-state">
-        <i class="far fa-comments" aria-hidden="true"></i>
-        <h3>No posts yet</h3>
-        <p>{{ profile_user.username }} hasn't posted anything yet.</p>
-    </div>
-{% endif %}
+</section>
+
+{% include 'includes/pagination.html' %}
 {% endblock %}

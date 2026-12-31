@@ -24,7 +24,7 @@
                 </div>
 
                 <div class="user-card-body">
-                    <h3 class="user-username">{{ user.username }}</h3>
+                    <h2 class="user-username">{{ user.username }}</h2>
 
                     {% if user.bio %}
                         <p class="user-bio">{{ user.bio }}</p>
@@ -34,11 +34,11 @@
 
                     <div class="user-stats">
                         <div class="stat">
-                            <span class="stat-count">{{ user.follower_users.count }}</span>
+                            <span class="stat-count">{{ user.follower_count }}</span>
                             <span class="stat-label">Followers</span>
                         </div>
                         <div class="stat">
-                            <span class="stat-count">{{ user.following.count }}</span>
+                            <span class="stat-count">{{ user.following_count }}</span>
                             <span class="stat-label">Following</span>
                         </div>
                     </div>
@@ -72,4 +72,6 @@
         <p>There's nobody else here yet.</p>
     </div>
 {% endif %}
+
+{% include 'includes/pagination.html' %}
 {% endblock %}

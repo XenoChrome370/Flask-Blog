@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load blog_extras %}
 
 {% block title %}Edit Reply | Message Board{% endblock %}
 
@@ -7,6 +8,7 @@
     <div class="page-head-main">
         <p class="eyebrow">Edit</p>
         <h1>Edit Reply</h1>
+        <p class="page-subtitle">Reply by {{ reply.author.username }} · <a href="{% url 'post_detail' pk=reply.message_id %}">View original post</a></p>
     </div>
     <div class="toolbar">
         <a href="{{ back_url }}" class="btn btn-ghost">
@@ -17,26 +19,19 @@
 
 <div class="edit-wrap">
     <section class="panel card">
-        <form method="POST" action="{% url 'edit_reply' pk=reply.pk %}">
+        {% include 'includes/non_field_errors.html' with form=form %}
+        <form method="POST" action="{% url 'edit_reply' pk=reply.pk %}" class="form-stack">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ back_url }}">
-            <div class="field">
-                <label for="reply">Reply text</label>
-                <textarea name="text" id="reply" required style="min-height: 150px;">{{ reply.text }}</textarea>
-            </div>
+            {% include 'includes/field.html' with field=form.text %}
 
-            <div class="toolbar" style="margin-top: 14px;">
+            <div class="toolbar edit-actions-row">
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-check" aria-hidden="true"></i> Save Changes
                 </button>
                 <a href="{{ back_url }}" class="btn btn-secondary">Cancel</a>
             </div>
         </form>
-    </section>
-
-    <section class="panel card edit-info">
-        <h3>Reply info</h3>
-        <p><strong>Posted by:</strong> {{ reply.author.username }}</p>
     </section>
 </div>
 {% endblock %}

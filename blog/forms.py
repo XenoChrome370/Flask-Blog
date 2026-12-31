@@ -1,21 +1,93 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm, UserCreationForm
+from django.conf import settings
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordChangeForm,
+    PasswordResetForm,
+    SetPasswordForm,
+    UserCreationForm,
+)
+from django.core.exceptions import ValidationError
+from django.db.models.fields.files import FieldFile
 
-from .helpers import allowed_file, message_validation_error, normalize_newlines
+from .constants import (
+    BIO_MAX_LENGTH,
+    MESSAGE_MAX_LENGTH,
+    PRIVATE_MESSAGE_MAX_LENGTH,
+    REPLY_MAX_LENGTH,
+)
+from .helpers import (
+    active_community_users,
+    is_blocked_between,
+    message_validation_error,
+    normalize_newlines,
+)
 from .models import User
+from .uploads import normalize_image, normalize_image_list
+
+IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif'
+
+
+class MultipleFileInput(forms.FileInput):
+    allow_multiple_selected = True
+
+    def value_from_datadict(self, data, files, name):
+        return files.getlist(name)
+
+
+class MultipleImageField(forms.Field):
+    widget = MultipleFileInput
+
+    def __init__(
+        self,
+        *,
+        max_images_setting='MAX_IMAGES_PER_POST',
+        max_dimension_setting='MAX_IMAGE_DIMENSION',
+        **kwargs,
+    ):
+        self.max_images_setting = max_images_setting
+        self.max_dimension_setting = max_dimension_setting
+        kwargs.setdefault('required', False)
+        kwargs.setdefault('label', 'Images')
+        super().__init__(**kwargs)
+        attrs = {'accept': IMAGE_ACCEPT, 'multiple': True}
+        attrs.update(self.widget.attrs)
+        self.widget.attrs = attrs
+
+    def clean(self, value):
+        if isinstance(value, (list, tuple)):
+            raw_files = list(value)
+        elif value:
+            raw_files = [value]
+        else:
+            raw_files = []
+        files = [f for f in raw_files if f and getattr(f, 'name', '')]
+        max_images = getattr(settings, self.max_images_setting)
+        if self.required and not files:
+            raise ValidationError('Please choose at least one image.')
+        return normalize_image_list(
+            files,
+            max_images=max_images,
+            max_dimension=getattr(settings, self.max_dimension_setting),
+        )
 
 
 class SignUpForm(UserCreationForm):
     class Meta:
         model = User
-        fields = ('username',)
+        fields = ('username', 'email')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['email'].required = False
         self.fields['username'].widget.attrs.update({
             'placeholder': 'Choose a username',
             'autocomplete': 'username',
             'autofocus': True,
+        })
+        self.fields['email'].widget.attrs.update({
+            'placeholder': 'Email (optional, for password reset)',
+            'autocomplete': 'email',
         })
         self.fields['password1'].widget.attrs.update({
             'placeholder': 'Create a password',
@@ -25,6 +97,9 @@ class SignUpForm(UserCreationForm):
             'placeholder': 'Repeat your password',
             'autocomplete': 'new-password',
         })
+
+    def clean_email(self):
+        return (self.cleaned_data.get('email') or '').strip().lower()
 
 
 class LoginForm(AuthenticationForm):
@@ -49,6 +124,29 @@ class LoginForm(AuthenticationForm):
             )
 
 
+class StyledPasswordResetForm(PasswordResetForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['email'].widget.attrs.update({
+            'placeholder': 'you@example.com',
+            'autocomplete': 'email',
+            'autofocus': True,
+        })
+
+
+class StyledSetPasswordForm(SetPasswordForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['new_password1'].widget.attrs.update({
+            'placeholder': 'New password',
+            'autocomplete': 'new-password',
+        })
+        self.fields['new_password2'].widget.attrs.update({
+            'placeholder': 'Confirm new password',
+            'autocomplete': 'new-password',
+        })
+
+
 class UserPasswordChangeForm(PasswordChangeForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -66,106 +164,139 @@ class UserPasswordChangeForm(PasswordChangeForm):
         })
 
 
-class MessageForm(forms.Form):
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ('bio', 'email', 'profile_picture')
+        widgets = {
+            'bio': forms.Textarea(attrs={
+                'placeholder': 'Tell us about yourself...',
+                'rows': 4,
+                'maxlength': BIO_MAX_LENGTH,
+            }),
+            'email': forms.EmailInput(attrs={
+                'placeholder': 'you@example.com',
+                'autocomplete': 'email',
+            }),
+            'profile_picture': forms.ClearableFileInput(attrs={'accept': IMAGE_ACCEPT}),
+        }
+
+    def clean_bio(self):
+        bio = normalize_newlines(self.cleaned_data.get('bio') or '').strip()
+        error = message_validation_error(bio, allow_empty=True)
+        if error:
+            raise forms.ValidationError(error)
+        return bio
+
+    def clean_email(self):
+        return (self.cleaned_data.get('email') or '').strip().lower()
+
+    def clean_profile_picture(self):
+        picture = self.cleaned_data.get('profile_picture')
+        if picture is False or not picture or isinstance(picture, FieldFile):
+            return picture
+        return normalize_image(picture, max_dimension=settings.AVATAR_MAX_DIMENSION)
+
+
+class BaseMessageForm(forms.Form):
     text = forms.CharField(
+        max_length=MESSAGE_MAX_LENGTH,
+        strip=False,
+        error_messages={'required': 'Message cannot be empty!'},
         widget=forms.Textarea(attrs={
             'placeholder': "What's on your mind?",
             'required': True,
+            'maxlength': MESSAGE_MAX_LENGTH,
         }),
     )
     hidden_from = forms.ModelMultipleChoiceField(
         queryset=User.objects.none(),
         required=False,
-        widget=forms.SelectMultiple(attrs={'size': 4}),
+        label='Hide from',
+        widget=forms.SelectMultiple(attrs={'size': 5}),
     )
+    images = MultipleImageField(label='Images')
 
     def __init__(self, *args, user=None, **kwargs):
+        self.user = user
         super().__init__(*args, **kwargs)
-        queryset = User.objects.all()
-        if user is not None:
-            queryset = queryset.exclude(pk=user.pk)
-        self.fields['hidden_from'].queryset = queryset
+        self.fields['hidden_from'].queryset = active_community_users(user)
 
     def clean_text(self):
-        text = normalize_newlines(self.cleaned_data.get('text', ''))
-        error = message_validation_error(text)
+        text = normalize_newlines(self.cleaned_data.get('text', '')).strip()
+        error = message_validation_error(text, empty_label='Message')
         if error:
             raise forms.ValidationError(error)
         return text
 
 
-class ReplyForm(forms.Form):
+class MessageForm(BaseMessageForm):
+    pass
+
+
+class EditMessageForm(BaseMessageForm):
+    def __init__(self, *args, existing_image_count=0, **kwargs):
+        self.existing_image_count = existing_image_count
+        super().__init__(*args, **kwargs)
+        self.fields['text'].widget.attrs.pop('placeholder', None)
+        self.fields['text'].widget.attrs['rows'] = 8
+
+    def clean(self):
+        cleaned = super().clean()
+        new_images = cleaned.get('images') or []
+        max_images = settings.MAX_IMAGES_PER_POST
+        if self.existing_image_count + len(new_images) > max_images:
+            raise ValidationError(f'A post can have up to {max_images} images in total.')
+        return cleaned
+
+
+class BaseReplyForm(forms.Form):
     text = forms.CharField(
-        widget=forms.TextInput(attrs={
+        max_length=REPLY_MAX_LENGTH,
+        strip=False,
+        error_messages={'required': 'Reply cannot be empty!'},
+        widget=forms.Textarea(attrs={
+            'rows': 2,
             'placeholder': 'Write a reply...',
             'required': True,
+            'maxlength': REPLY_MAX_LENGTH,
+            'class': 'reply-input',
         }),
     )
 
     def clean_text(self):
         text = normalize_newlines(self.cleaned_data.get('text', '')).strip()
-        error = message_validation_error(text)
+        error = message_validation_error(text, empty_label='Reply')
         if error:
             raise forms.ValidationError(error)
         return text
 
 
-class EditMessageForm(forms.Form):
-    text = forms.CharField(widget=forms.Textarea(attrs={'required': True}))
-
-    def clean_text(self):
-        text = normalize_newlines(self.cleaned_data.get('text', ''))
-        if not text.strip():
-            raise forms.ValidationError('Message cannot be empty!')
-        return text
+class ReplyForm(BaseReplyForm):
+    pass
 
 
-class EditReplyForm(forms.Form):
-    text = forms.CharField(widget=forms.Textarea(attrs={'required': True}))
-
-    def clean_text(self):
-        text = normalize_newlines(self.cleaned_data.get('text', '')).strip()
-        if not text:
-            raise forms.ValidationError('Reply cannot be empty!')
-        return text
-
-
-class ProfileForm(forms.ModelForm):
-    class Meta:
-        model = User
-        fields = ('bio', 'profile_picture')
-        widgets = {
-            'bio': forms.Textarea(attrs={
-                'placeholder': 'Tell us about yourself...',
-                'rows': 4,
-            }),
-        }
-
-    def clean_bio(self):
-        bio = (self.cleaned_data.get('bio') or '').strip()
-        if bio:
-            error = message_validation_error(bio)
-            if error:
-                raise forms.ValidationError(error)
-        return bio
-
-    def clean_profile_picture(self):
-        picture = self.cleaned_data.get('profile_picture')
-        if picture and hasattr(picture, 'name') and not allowed_file(picture.name):
-            raise forms.ValidationError(
-                'Invalid file type. Only PNG, JPG, JPEG, and GIF files are allowed.'
-            )
-        return picture
+class EditReplyForm(BaseReplyForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['text'].widget.attrs.pop('placeholder', None)
+        self.fields['text'].widget.attrs['rows'] = 6
 
 
 class PrivateMessageForm(forms.Form):
     receiver = forms.CharField(widget=forms.HiddenInput())
     text = forms.CharField(
         required=False,
+        max_length=PRIVATE_MESSAGE_MAX_LENGTH,
         widget=forms.Textarea(attrs={
-            'rows': 2,
+            'rows': 1,
             'placeholder': 'Write a message...',
+            'maxlength': PRIVATE_MESSAGE_MAX_LENGTH,
         }),
+    )
+    images = MultipleImageField(
+        label='Images',
+        max_images_setting='MAX_IMAGES_PER_PM',
     )
 
     def __init__(self, *args, user=None, **kwargs):
@@ -175,23 +306,27 @@ class PrivateMessageForm(forms.Form):
     def clean_receiver(self):
         username = (self.cleaned_data.get('receiver') or '').strip()
         if not username:
-            raise forms.ValidationError('User not found!')
+            raise forms.ValidationError('User not found.')
         if self.user and username == self.user.username:
             raise forms.ValidationError('You cannot send a message to yourself!')
-        receiver = User.objects.filter(username=username).first()
+        receiver = User.objects.filter(
+            username=username,
+            is_active=True,
+            banned=False,
+        ).first()
         if receiver is None:
-            raise forms.ValidationError('User not found!')
+            raise forms.ValidationError('User not found.')
+        if self.user and is_blocked_between(self.user, receiver):
+            raise forms.ValidationError('You cannot message this user.')
         return receiver
 
     def clean_text(self):
         return normalize_newlines(self.cleaned_data.get('text', '')).strip()
 
-
-def validate_uploaded_images(files):
-    filenames_ok = True
-    for uploaded in files:
-        if not uploaded or not uploaded.name:
-            continue
-        if not allowed_file(uploaded.name):
-            return False
-    return filenames_ok
+    def clean(self):
+        cleaned = super().clean()
+        text = cleaned.get('text') or ''
+        images = cleaned.get('images') or []
+        if not text and not images and 'text' not in self.errors and 'images' not in self.errors:
+            self.add_error('text', 'Message cannot be empty.')
+        return cleaned

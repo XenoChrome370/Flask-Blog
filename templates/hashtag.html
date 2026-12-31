@@ -8,7 +8,7 @@
     <div class="page-head-main">
         <p class="eyebrow">Hashtag</p>
         <h1>#{{ tag }}</h1>
-        <p class="page-subtitle">{{ posts|length }} message{% if posts|length != 1 %}s{% endif %} found with this hashtag.</p>
+        <p class="page-subtitle">{{ page_obj.paginator.count }} message{% if page_obj.paginator.count != 1 %}s{% endif %} found with this hashtag.</p>
     </div>
     <div class="toolbar">
         <a href="{% url 'home' %}" class="btn btn-ghost">
@@ -17,72 +17,18 @@
     </div>
 </div>
 
-{% if posts %}
+<section class="feed" aria-label="Posts tagged {{ tag }}">
     {% for msg in posts %}
-        <article class="message">
-            <header class="message-header">
-                <a class="message-author" href="{% url 'profile' username=msg.author.username %}">
-                    {% if msg.author.profile_picture %}
-                        <img src="{{ msg.author.profile_picture.url }}" alt="{{ msg.author.username }}" class="post-avatar">
-                    {% else %}
-                        <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.author.username|slice:":1"|upper }}</span>
-                    {% endif %}
-                    <span class="author-meta">
-                        <strong class="author-name">{{ msg.author.username }}</strong>
-                        <span class="post-timestamp">{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</span>
-                    </span>
-                </a>
-
-                {% if request.user.is_authenticated and msg.author_id == request.user.id %}
-                    <div class="message-owner-actions">
-                        <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="icon-btn" title="Edit message" aria-label="Edit message">
-                            <i class="fas fa-pen" aria-hidden="true"></i>
-                        </a>
-                        <form method="POST" action="{% url 'delete_message' pk=msg.pk %}" onsubmit="return confirm('Are you sure you want to delete this message?');">
-                            {% csrf_token %}
-                            {% include 'next_field.html' %}
-                            <button type="submit" class="icon-btn danger" title="Delete message" aria-label="Delete message">
-                                <i class="fas fa-trash" aria-hidden="true"></i>
-                            </button>
-                        </form>
-                    </div>
-                {% endif %}
-            </header>
-
-            <div class="message-body">{{ msg.text|nl2br|hashtag_links }}</div>
-
-            {% if msg.images.all %}
-                <div class="message-image">
-                    {% for img in msg.images.all %}
-                        <img src="{{ img.image.url }}" alt="Image attached to post by {{ msg.author.username }}" loading="lazy">
-                    {% endfor %}
-                </div>
-            {% endif %}
-
-            <footer class="post-meta">
-                {% if request.user.is_authenticated %}
-                    <form action="{% url 'like_message' pk=msg.pk %}" method="post">
-                        {% csrf_token %}
-                        {% include 'next_field.html' %}
-                        <button type="submit" class="btn btn-sm {% if msg|liked_by_user:request.user %}btn-success{% else %}btn-outline-success{% endif %}">
-                            <i class="fas fa-heart" aria-hidden="true"></i>
-                            <span>{{ msg.liked_by.count }}</span>
-                            <span class="sr-only">likes</span>
-                        </button>
-                    </form>
-                {% else %}
-                    <span class="likers-info">{{ msg.liked_by.count }} Like{% if msg.liked_by.count != 1 %}s{% endif %}</span>
-                {% endif %}
-                <a href="{% url 'profile' username=msg.author.username %}">View profile</a>
-            </footer>
-        </article>
+        {% include 'includes/post_card.html' with msg=msg %}
+    {% empty %}
+        <div class="empty-state">
+            <i class="fas fa-hashtag" aria-hidden="true"></i>
+            <h3>No messages found</h3>
+            <p>Nobody has posted with #{{ tag }} yet, or visible posts don't use it.</p>
+            <a href="{% url 'home' %}" class="btn btn-primary">Back to feed</a>
+        </div>
     {% endfor %}
-{% else %}
-    <div class="empty-state">
-        <i class="fas fa-hashtag" aria-hidden="true"></i>
-        <h3>No messages found</h3>
-        <p>Nobody has posted with #{{ tag }} yet.</p>
-        <a href="{% url 'home' %}" class="btn btn-primary">Back to feed</a>
-    </div>
-{% endif %}
+</section>
+
+{% include 'includes/pagination.html' %}
 {% endblock %}
