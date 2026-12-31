@@ -6,6 +6,7 @@ from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Q, Subq
 from django.db.models.functions import Coalesce
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import escape, format_html
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
@@ -99,14 +100,30 @@ def format_post_text(value):
     return mark_safe(''.join(parts))
 
 
+def _iso_or_none(value):
+    return value.isoformat() if value else None
+
+
 def serialize_private_message(pm):
+    deleted = bool(pm.deleted)
+    if deleted:
+        message = ''
+        images = []
+        edited_at = None
+    else:
+        message = pm.text
+        images = [image.image.url for image in pm.images.all()]
+        edited_at = _iso_or_none(pm.edited_at)
     return {
         'id': pm.id,
         'sender': pm.sender.username,
         'receiver': pm.receiver.username,
-        'message': pm.text,
-        'images': [image.image.url for image in pm.images.all()],
+        'message': message,
+        'images': images,
         'read': pm.read,
+        'read_at': _iso_or_none(pm.read_at),
+        'edited_at': edited_at,
+        'deleted': deleted,
         'created_at': pm.created_at.isoformat(),
     }
 
@@ -260,7 +277,7 @@ def conversations_for(user):
 def mark_thread_read(user, other):
     unread = PrivateMessage.objects.filter(sender=other, receiver=user, read=False)
     if unread.exists():
-        unread.update(read=True)
+        unread.update(read=True, read_at=timezone.now())
 
 
 def safe_back_url(request, fallback='home'):

@@ -166,6 +166,9 @@ class PrivateMessage(models.Model):
     )
     text = models.TextField(max_length=PRIVATE_MESSAGE_MAX_LENGTH, blank=True, default='')
     read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+    deleted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

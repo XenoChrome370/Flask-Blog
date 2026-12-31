@@ -59,7 +59,9 @@
                             </span>
                             <span class="conversation-preview">
                                 {% if conv.last_message.sender_id == request.user.id %}You: {% endif %}
-                                {% if conv.last_message.text %}
+                                {% if conv.last_message.deleted %}
+                                    Message deleted
+                                {% elif conv.last_message.text %}
                                     {{ conv.last_message.text|truncatechars:48 }}
                                 {% elif conv.last_message.images.all %}
                                     Photo
@@ -94,56 +96,143 @@
                     {% else %}
                         <span class="conversation-avatar avatar-fallback" aria-hidden="true">{{ active_user.username|slice:":1"|upper }}</span>
                     {% endif %}
-                    <span>
+                    <span class="thread-person-copy">
                         <strong>{{ active_user.username }}</strong>
                         <span class="thread-sub">Private chat</span>
                     </span>
                 </a>
-            </header>
-
-            <div
-                class="thread-messages"
-                id="threadMessages"
-                data-username="{{ request.user.username }}"
-                data-other="{{ active_user.username }}"
-                data-api-url="{% url 'api_private_messages' %}"
-                data-inbox-url="{% url 'private_messages' %}"
-            >
                 <button
                     type="button"
-                    id="loadOlderBtn"
-                    class="btn btn-outline btn-sm load-older-btn"
-                    data-before-id="{{ next_before_id|default:'' }}"
-                    {% if not has_older %}hidden{% endif %}
-                >Load older messages</button>
-                {% for msg in thread %}
-                    <article class="pm-box {% if msg.sender_id == request.user.id %}pm-sent{% else %}pm-received{% endif %}" data-id="{{ msg.id }}">
-                        {% if msg.text %}
-                            <div class="pm-body">{{ msg.text|linebreaksbr }}</div>
-                        {% endif %}
-                        {% with images=msg.images.all %}
-                            {% if images %}
-                                <div class="pm-images">
-                                    {% for img in images %}
-                                        <div class="message-image">
-                                            <img src="{{ img.image.url }}" alt="Private message image" loading="lazy" decoding="async">
-                                        </div>
-                                    {% endfor %}
-                                </div>
-                            {% endif %}
-                        {% endwith %}
-                        <time class="pm-time" datetime="{{ msg.created_at|date:'c' }}">{{ msg.created_at|date:"H:i" }}</time>
-                    </article>
-                {% empty %}
-                    <div class="empty-state thread-empty" id="threadEmpty">
-                        <i class="far fa-comment-dots" aria-hidden="true"></i>
-                        <h3>No messages yet</h3>
-                        <p>Say hello to {{ active_user.username }}.</p>
+                    id="pmSearchToggle"
+                    class="icon-btn thread-search-toggle"
+                    aria-label="Search messages in conversation"
+                    aria-expanded="false"
+                    aria-controls="threadSearchPanel"
+                    title="Search messages"
+                >
+                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                </button>
+            </header>
+
+            <div id="threadSearchPanel" class="thread-search-panel" hidden>
+                <div class="thread-search-bar">
+                    <div class="thread-search-field">
+                        <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                        <label class="sr-only" for="threadSearchInput">Search messages in this conversation</label>
+                        <input
+                            type="search"
+                            id="threadSearchInput"
+                            placeholder="Search messages..."
+                            autocomplete="off"
+                            maxlength="100"
+                            aria-controls="threadSearchList"
+                        >
                     </div>
-                {% endfor %}
+                    <button type="button" id="threadSearchClose" class="icon-btn thread-search-close" aria-label="Close search">
+                        <i class="fas fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div id="threadSearchResults" class="thread-search-results" hidden>
+                    <p id="threadSearchStatus" class="thread-search-status" role="status" aria-live="polite"></p>
+                    <div id="threadSearchList" class="thread-search-list"></div>
+                </div>
             </div>
 
-            <form id="pmForm" class="thread-composer" method="POST" action="{% url 'conversation' username=active_user.username %}" enctype="multipart/form-data">
+            <div class="thread-stage">
+                <div
+                    class="thread-messages"
+                    id="threadMessages"
+                    data-username="{{ request.user.username }}"
+                    data-other="{{ active_user.username }}"
+                    data-api-url="{% url 'api_private_messages' %}"
+                    data-inbox-url="{% url 'private_messages' %}"
+                >
+                    <button
+                        type="button"
+                        id="loadOlderBtn"
+                        class="btn btn-outline btn-sm load-older-btn"
+                        data-before-id="{{ next_before_id|default:'' }}"
+                        {% if not has_older %}hidden{% endif %}
+                    >Load older messages</button>
+                    {% for msg in thread %}
+                        <article
+                            class="pm-box {% if msg.sender_id == request.user.id %}pm-sent{% else %}pm-received{% endif %}{% if msg.deleted %} pm-is-deleted{% endif %}"
+                            data-id="{{ msg.id }}"
+                            data-created-at="{{ msg.created_at|date:'c' }}"
+                            data-sender="{{ msg.sender.username }}"
+                            data-deleted="{% if msg.deleted %}true{% else %}false{% endif %}"
+                            data-read="{% if msg.read %}true{% else %}false{% endif %}"
+                            data-read-at="{{ msg.read_at|date:'c' }}"
+                            data-edited-at="{{ msg.edited_at|date:'c' }}"
+                        >
+                            {% if msg.deleted %}
+                                <div class="pm-deleted">Message deleted</div>
+                            {% else %}
+                                {% if msg.text %}
+                                    <div class="pm-body">{{ msg.text|linebreaksbr }}</div>
+                                {% endif %}
+                                {% with images=msg.images.all %}
+                                    {% if images %}
+                                        <div class="pm-images">
+                                            {% for img in images %}
+                                                <div class="message-image">
+                                                    <button type="button" class="pm-image-btn" data-img-index="{{ forloop.counter0 }}" aria-label="View image {{ forloop.counter }} of {{ images|length }}">
+                                                        <img src="{{ img.image.url }}" alt="Private message image" loading="lazy" decoding="async">
+                                                    </button>
+                                                </div>
+                                            {% endfor %}
+                                        </div>
+                                    {% endif %}
+                                {% endwith %}
+                            {% endif %}
+                            <div class="pm-meta">
+                                <time class="pm-time" datetime="{{ msg.created_at|date:'c' }}">{{ msg.created_at|date:"H:i" }}</time>
+                                {% if not msg.deleted %}
+                                    {% if msg.edited_at %}
+                                        <span class="pm-edited">(edited)</span>
+                                    {% endif %}
+                                    {% if msg.sender_id == request.user.id %}
+                                        <span class="pm-status">{% if msg.read %}Seen{% else %}Sent{% endif %}</span>
+                                    {% endif %}
+                                    <div class="pm-actions" role="group" aria-label="Message actions">
+                                        <button type="button" class="pm-action-btn pm-edit-btn" data-pm-action="edit" aria-label="Edit message" title="Edit message">
+                                            <i class="fas fa-pen" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="pm-action-btn pm-delete-btn" data-pm-action="delete" aria-label="Delete message" title="Delete message">
+                                            <i class="fas fa-trash" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </article>
+                    {% empty %}
+                        <div class="empty-state thread-empty" id="threadEmpty">
+                            <i class="far fa-comment-dots" aria-hidden="true"></i>
+                            <h3>No messages yet</h3>
+                            <p>Say hello to {{ active_user.username }}.</p>
+                        </div>
+                    {% endfor %}
+                </div>
+                <button type="button" id="jumpToLatestBtn" class="pm-jump-latest" hidden>New messages ↓</button>
+                <div id="pmLiveRegion" class="sr-only" aria-live="polite" aria-atomic="false"></div>
+            </div>
+
+            <div id="pmAttachmentPreview" class="pm-attachment-preview" hidden>
+                <div class="pm-attachment-summary">
+                    <span id="pmAttachmentCount" class="pm-attachment-count"></span>
+                </div>
+                <div id="pmAttachmentList" class="pm-attachment-list"></div>
+            </div>
+
+            <form
+                id="pmForm"
+                class="thread-composer"
+                method="POST"
+                action="{% url 'conversation' username=active_user.username %}"
+                enctype="multipart/form-data"
+                data-max-images="{{ max_images_per_pm }}"
+                data-max-image-size-mb="{{ max_image_size_mb }}"
+            >
                 {% csrf_token %}
                 <input type="hidden" name="receiver" id="selectedReceiver" value="{{ active_user.username }}">
                 <label class="file-picker thread-attach" for="pm_images" title="Attach images">
@@ -168,6 +257,22 @@
         {% endif %}
     </section>
 </section>
+
+<dialog id="pmLightbox" class="pm-lightbox" role="dialog" aria-modal="true" aria-label="Chat image viewer">
+    <div class="pm-lightbox-inner">
+        <button type="button" class="pm-lightbox-close" id="pmLightboxClose" aria-label="Close image viewer">
+            <i class="fas fa-xmark" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="pm-lightbox-nav pm-lightbox-prev" id="pmLightboxPrev" aria-label="Previous image" hidden>
+            <i class="fas fa-chevron-left" aria-hidden="true"></i>
+        </button>
+        <img id="pmLightboxImage" class="pm-lightbox-image" src="" alt="">
+        <button type="button" class="pm-lightbox-nav pm-lightbox-next" id="pmLightboxNext" aria-label="Next image" hidden>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+        </button>
+        <p id="pmLightboxCounter" class="pm-lightbox-counter" aria-live="polite" hidden></p>
+    </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}

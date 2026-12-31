@@ -12,7 +12,7 @@ A Django social community application with user accounts, posts, image attachmen
 - **Hashtags & mentions:** normalized `Hashtag` tags (`#art` never matches `#artist`, case-insensitive URLs), exact `@username` mention links and a recent-mentions list on your own profile with links to post permalinks.
 - **Profiles & follow graph:** editable bio, optional email, and profile picture; follow/unfollow with follower/following counts; Following tab shows posts from people you follow plus your own posts.
 - **Blocks:** blocking removes follow relationships in both directions, prevents follows and private messages, and hides posts between the two accounts. Manage or unblock accounts from **My Profile → Blocked users** or a user's profile.
-- **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` cursors and `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps.
+- **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` / `around_id` cursors, in-thread search (`q`), read receipts (`receipt_ids` / `read_at`), and edit/delete of your own messages (soft-deleted records stay in the thread). Also: `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps.
 - **Admin:** Django admin for users, posts, replies, hashtags, blocks, and private messages, using searchable `autocomplete_fields` instead of full-table dropdowns.
 - **Self-contained frontend:** Inter and Space Grotesk variable fonts and Font Awesome Free are served locally (no Google Fonts or CDN requests, includes license files).
 
@@ -150,21 +150,34 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 - `/password-reset/`, `/password-reset/done/`, `/password-reset/<uidb64>/<token>/`, `/password-reset/complete/` — Password reset flow
 - `/inbox/`, `/inbox/<username>/` — Private message inbox and conversation thread
 - `/api/private-messages/` — JSON private message API (see below)
+- `/api/private-messages/<id>/` — `PATCH` edit or `DELETE` soft-delete one of your own private messages
 - `/admin/` — Django admin
 
 ### Private Message JSON API
 
-Requires an authenticated session (returns `401` JSON otherwise; CSRF header `X-CSRFToken` required on `POST`). Blocked conversations return `403`.
+Requires an authenticated session (returns `401` JSON otherwise; CSRF header `X-CSRFToken` required on `POST`, `PATCH`, and `DELETE`). Blocked conversations return `403`.
+
+Each message object is `{id, sender, receiver, message, images, read, read_at, edited_at, deleted, created_at}`. Datetimes are ISO-8601 strings or `null`. A deleted message keeps its row so thread order and read state survive: `deleted: true`, `message: ""`, `images: []`, `edited_at: null`.
 
 - `GET /api/private-messages/?with=<username>` returns the latest page of messages in ascending order:
-  `{"results": [...], "has_more": true|false}`.
+  `{"results": [...], "has_more": true|false, "receipts": []}`.
   - Optional `since_id=<id>`: returns messages with `id > since_id` (ascending, up to `PM_PAGE_SIZE` per call) for live polling. Set `has_more` response polling continues quickly to drain backlog.
   - Optional `before_id=<id>`: returns messages with `id < before_id` (ascending page of older history) for `Load older`. Cannot be combined with `since_id`; invalid cursors return `400`.
-  - Polls and initial loads mark incoming messages in the thread as read **only** when unread incoming messages exist.
+  - Optional `q=<term>`: in-thread search. Case-insensitive substring match on non-deleted message text, newest first (`-id`), up to `PM_PAGE_SIZE`. Response `{results, has_more, receipts}`. Empty/whitespace or terms longer than 100 characters return `400`. Cannot be combined with `since_id`, `before_id`, or `around_id`. Does not mark the thread read.
+  - Optional `around_id=<id>`: returns an ascending window of up to `PM_PAGE_SIZE` messages that includes the target, roughly half older and half newer. Response adds `has_older` and `has_newer`; `has_more` equals `has_older`. Invalid ids return `400`; a target that is not in this thread returns `404 {"error":"message not found"}`. Cannot be combined with `since_id`, `before_id`, or `q`. Does not mark the thread read.
+  - Optional `receipt_ids=<id>,<id>`: combinable with any mode. Comma-separated positive integers, max 200. Invalid values return `400 {"error":"invalid receipt_ids"}`. `receipts` lists `{id, read, read_at}` for those ids that exist in this thread **and** were sent by the current user, sorted by id.
+  - Polls and initial loads mark incoming messages in the thread as read **only** when unread incoming messages exist (`read=true` and `read_at` set to now). Search and `around_id` fetches do not.
 - `POST /api/private-messages/`:
   - JSON body: `{"receiver": "username", "message": "text"}` (`message` must be non-empty for JSON requests; send image-only messages as multipart).
   - Multipart body: `receiver`, `message` (or `text`), and image files under `images` (legacy `pm_images` field name also accepted).
-  - Returns `201` with `{id, sender, receiver, message, images, read, created_at, status: "success"}`. Validation errors return `400` with `{"error": "..."}`.
+  - Returns `201` with the serialized message plus `status: "success"`. Validation errors return `400` with `{"error": "..."}`.
+- `PATCH /api/private-messages/<id>/`:
+  - JSON body `{"message": "..."}`. Only the sender may edit. Unknown ids return `404`. The other participant trying to edit returns `403 {"error":"you can only edit your own messages"}`; non-participants get `404` so message existence is not leaked. Deleted messages return `400 {"error":"cannot edit a deleted message"}`.
+  - Text is newline-normalized and stripped. Longer than 5,000 characters returns `400 {"error":"message is too long"}`. Empty text is allowed only when the message still has images; otherwise `400 {"error":"message or image required"}`. Invalid or non-object JSON returns `400`.
+  - Unchanged text is a no-op (`edited_at` stays as-is). Changed text sets `edited_at` and returns `200` with the serialized message plus `status: "success"`.
+- `DELETE /api/private-messages/<id>/`:
+  - Only the sender may delete. Unknown ids return `404`. The other participant trying to delete returns `403 {"error":"you can only delete your own messages"}`; non-participants get `404`.
+  - Soft-deletes the row (`deleted=true`, text cleared, `edited_at` cleared) and removes related image rows/files. Already-deleted messages return the same `200 {"status":"success","id":<id>,"deleted":true}`.
 
 ## Production Deployment Notes
 
