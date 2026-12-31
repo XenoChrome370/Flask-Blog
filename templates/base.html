@@ -11,9 +11,16 @@
     <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
     <link rel="stylesheet" href="{% static 'css/refresh.css' %}">
+    <link rel="stylesheet" href="{% static 'css/liquid-glass.css' %}">
+    <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}">
     <link rel="icon" type="image/png" sizes="512x512" href="{% static 'icon.png' %}">
-    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="{% static 'favicon.ico' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
+    <link rel="mask-icon" href="{% static 'icons/mask-icon.svg' %}" color="#e6c15a">
+    <link rel="manifest" href="{% url 'web_manifest' %}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Message Board">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>{% block title %}Message Board{% endblock %}</title>
     {% block head %}{% endblock %}
 </head>
@@ -22,7 +29,7 @@
     <header class="topbar">
         <div class="topbar-inner">
             <a class="logo" href="{% url 'home' %}" aria-label="Message Board — home">
-                <span class="logo-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+                <span class="logo-mark" aria-hidden="true">{% include 'includes/brand_mark.html' %}</span>
                 <span class="logo-text">
                     Message Board
                     <span class="logo-tag">community</span>
@@ -99,5 +106,6 @@
     <script src="{% static 'js/main.js' %}"></script>
     <script src="{% static 'js/refresh.js' %}"></script>
     {% block scripts %}{% endblock %}
+    <script src="{% static 'js/liquid-glass.js' %}"></script>
 </body>
 </html>

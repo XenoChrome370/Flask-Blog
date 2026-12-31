@@ -7,7 +7,7 @@
 {% block content %}
 <div class="auth-split">
     <aside class="auth-aside" aria-label="About Message Board">
-        <span class="logo-mark auth-aside-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+        <span class="logo-mark auth-aside-mark" aria-hidden="true">{% include 'includes/brand_mark.html' %}</span>
         <p class="eyebrow">Message Board</p>
         <h2 class="auth-quote">A quieter place to <em>think out loud.</em></h2>
         <p class="auth-aside-copy">Thoughtful conversations in obsidian and gold — posts, replies, and private chats without the noise.</p>
@@ -21,7 +21,7 @@
 
     <div class="auth-card card">
         <div class="auth-brand">
-            <span class="logo-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+            <span class="logo-mark" aria-hidden="true">{% include 'includes/brand_mark.html' %}</span>
         </div>
         <h1>Welcome back</h1>
         <p class="page-subtitle">Log in to catch up with your community.</p>

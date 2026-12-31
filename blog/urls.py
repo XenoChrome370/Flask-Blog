@@ -4,6 +4,8 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('favicon.ico', views.favicon_redirect, name='favicon'),
+    path('manifest.webmanifest', views.web_manifest, name='web_manifest'),
     path('', views.home, name='home'),
     path('signup/', views.signup, name='signup'),
     path('login/', views.login_view, name='login'),

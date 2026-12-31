@@ -1,0 +1,1081 @@
+/* ==========================================================================
+   Message Board — Apple Liquid Glass layer
+   Loaded after refresh.css. Keeps the black & gold palette and adds smoked
+   obsidian glass materials, champagne specular refraction, spring physics,
+   morphing selection pills, and non-blocking micro-interactions.
+   ========================================================================== */
+
+:root {
+    --lg-surface: rgba(22, 18, 12, 0.64);
+    --lg-surface-dock: rgba(20, 17, 11, 0.74);
+    --lg-surface-strong: rgba(22, 18, 12, 0.88);
+    --lg-card-bg: rgba(21, 17, 11, 0.9);
+    --lg-blur: blur(24px) saturate(170%);
+    --lg-blur-strong: blur(28px) saturate(180%);
+    --lg-rim: rgba(230, 193, 90, 0.2);
+    --lg-rim-bright: rgba(241, 220, 154, 0.42);
+    --lg-specular: rgba(255, 248, 226, 0.2);
+    --lg-highlight: #f8e3a1;
+    --lg-shadow:
+        0 24px 56px -14px rgba(0, 0, 0, 0.6),
+        0 6px 18px rgba(0, 0, 0, 0.24),
+        inset 0 1px 0 rgba(255, 248, 226, 0.18),
+        inset 0 -1px 0 rgba(230, 193, 90, 0.06);
+
+    /* Spring physics fallbacks (overridden with exact linear() springs below) */
+    --lg-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+    --lg-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
+    --lg-t-press: 90ms;
+    --lg-t-exit: 170ms;
+    --lg-t-fast: 220ms;
+    --lg-t-med: 360ms;
+    --lg-t-spring: 540ms;
+}
+
+@supports (transition-timing-function: linear(0, 0.5, 1)) {
+    :root {
+        --lg-spring: linear(0, 0.0243 2.5%, 0.0879 5%, 0.1785 7.5%, 0.2853 10%, 0.3993 12.5%, 0.5137 15%, 0.6229 17.5%, 0.7231 20%, 0.812 22.5%, 0.888 25%, 0.9509 27.5%, 1.0008 30%, 1.0386 32.5%, 1.0654 35%, 1.0827 37.5%, 1.092 40%, 1.0948 42.5%, 1.0925 45%, 1.0864 47.5%, 1.0779 50%, 1.0677 52.5%, 1.0569 55%, 1.0461 57.5%, 1.0357 60%, 1.0262 62.5%, 1.0178 65%, 1.0106 67.5%, 1.0047 70%, 0.9999 72.5%, 0.9963 75%, 0.9938 77.5%, 0.9922 80%, 0.9913 82.5%, 0.991 85%, 0.9912 87.5%, 0.9918 90%, 0.9926 92.5%, 0.9936 95%, 0.9946 97.5%, 1 100%);
+        --lg-spring-soft: linear(0, 0.0368 2.78%, 0.125 5.56%, 0.239 8.33%, 0.3612 11.11%, 0.4802 13.89%, 0.589 16.67%, 0.6841 19.44%, 0.7644 22.22%, 0.83 25%, 0.8821 27.78%, 0.9223 30.56%, 0.9524 33.33%, 0.9742 36.11%, 0.9894 38.89%, 0.9996 41.67%, 1.0059 44.44%, 1.0093 47.22%, 1.0109 50%, 1.0111 52.78%, 1.0104 55.56%, 1.0093 58.33%, 1.008 61.11%, 1.0067 63.89%, 1.0054 66.67%, 1.0042 69.44%, 1.0032 72.22%, 1.0024 75%, 1.0017 77.78%, 1.0012 80.56%, 1.0007 83.33%, 1.0004 86.11%, 1.0002 88.89%, 1.0001 91.67%, 1 94.44%, 1 97.22%, 1 100%);
+    }
+}
+
+.lg-no-anim,
+.lg-no-anim.lg-glass-pill {
+    transition: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Ambient warm light field (gives glass surfaces real light to refract)
+   -------------------------------------------------------------------------- */
+
+body::after {
+    content: "";
+    position: fixed;
+    inset: -15% -10%;
+    z-index: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(620px 420px at 18% 22%, rgba(212, 175, 55, 0.075), transparent 70%),
+        radial-gradient(720px 480px at 86% 68%, rgba(169, 118, 26, 0.085), transparent 72%),
+        radial-gradient(540px 360px at 56% 12%, rgba(241, 220, 154, 0.04), transparent 70%);
+    animation: lgAmbientDrift 26s ease-in-out infinite alternate;
+    will-change: transform;
+}
+
+@keyframes lgAmbientDrift {
+    0% { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+    50% { transform: translate3d(1.5%, 2%, 0) scale(1.04); }
+    100% { transform: translate3d(-1%, 1.5%, 0) scale(1.02); }
+}
+
+/* Keep elevated stacking so ambient field stays behind all chrome/content */
+.topbar,
+.app-shell,
+.site-footer,
+.lightbox {
+    isolation: auto;
+}
+
+/* --------------------------------------------------------------------------
+   Brand mark — mini obsidian glass squircle with gold glyph
+   -------------------------------------------------------------------------- */
+
+.logo-mark {
+    position: relative;
+    color: #f3d67c;
+    background:
+        radial-gradient(120% 90% at 28% 6%, rgba(212, 175, 65, 0.24), rgba(212, 175, 65, 0) 62%),
+        linear-gradient(145deg, #272012 0%, #14110c 50%, #090806 100%);
+    border: 1px solid rgba(230, 193, 90, 0.48);
+    box-shadow:
+        0 8px 20px rgba(0, 0, 0, 0.45),
+        0 0 22px rgba(230, 193, 90, 0.12),
+        inset 0 1px 0 rgba(255, 248, 220, 0.3),
+        inset 0 -1px 0 rgba(230, 193, 90, 0.12);
+    transition: transform var(--lg-t-med) var(--lg-spring), box-shadow var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease;
+}
+
+.logo-mark::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(150deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 42%);
+}
+
+.logo-mark .brand-mark-svg {
+    display: block;
+    width: 21px;
+    height: 21px;
+}
+
+.auth-aside-mark.logo-mark {
+    box-shadow:
+        0 14px 32px rgba(0, 0, 0, 0.5),
+        0 0 34px rgba(230, 193, 90, 0.18),
+        inset 0 1px 0 rgba(255, 248, 220, 0.32),
+        inset 0 -1px 0 rgba(230, 193, 90, 0.14);
+}
+
+.auth-aside-mark.logo-mark .brand-mark-svg {
+    width: 24px;
+    height: 24px;
+}
+
+.logo:hover .logo-mark {
+    transform: rotate(-6deg) scale(1.06);
+    border-color: rgba(241, 220, 154, 0.7);
+    box-shadow:
+        0 12px 28px rgba(0, 0, 0, 0.5),
+        0 0 30px rgba(230, 193, 90, 0.26),
+        inset 0 1px 0 rgba(255, 248, 220, 0.4);
+}
+
+/* --------------------------------------------------------------------------
+   Floating chrome — liquid glass with backdrop refraction
+   -------------------------------------------------------------------------- */
+
+.topbar,
+.topbar.is-scrolled {
+    background: rgba(12, 10, 7, 0.66);
+    border-bottom-color: rgba(230, 193, 90, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.06);
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    transition: background-color var(--lg-t-med) ease, box-shadow var(--lg-t-med) ease, border-color var(--lg-t-med) ease, backdrop-filter var(--lg-t-med) ease;
+}
+
+.topbar.is-scrolled {
+    background: rgba(12, 10, 7, 0.82);
+    border-bottom-color: rgba(230, 193, 90, 0.2);
+    box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 248, 226, 0.1);
+    backdrop-filter: blur(30px) saturate(190%);
+    -webkit-backdrop-filter: blur(30px) saturate(190%);
+}
+
+.topbar::after {
+    transition: opacity var(--lg-t-med) ease;
+}
+
+.topbar.is-scrolled::after {
+    opacity: 0.85;
+    background: linear-gradient(90deg, transparent 4%, rgba(230, 193, 90, 0.55) 50%, transparent 96%);
+}
+
+.welcome {
+    background: rgba(255, 248, 226, 0.035);
+    border-color: rgba(230, 193, 90, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.06);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+/* Sidebar rail & mobile glass dock */
+.app-shell > .navbar {
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.045), rgba(255, 248, 226, 0) 32%),
+        var(--lg-surface);
+    border: 1px solid var(--lg-rim);
+    box-shadow: var(--lg-shadow);
+    backdrop-filter: var(--lg-blur);
+    -webkit-backdrop-filter: var(--lg-blur);
+}
+
+.app-shell > .navbar .navbar-item {
+    transition: color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring-soft);
+}
+
+.app-shell > .navbar .navbar-item i {
+    transition: transform var(--lg-t-med) var(--lg-spring), color var(--lg-t-fast) ease;
+}
+
+.app-shell > .navbar .navbar-item:hover i {
+    transform: scale(1.1) translateY(-1px);
+}
+
+.app-shell > .navbar .navbar-item.active::before {
+    transition: opacity var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring-soft);
+}
+
+@media (max-width: 900px) {
+    .app-shell > .navbar {
+        background:
+            linear-gradient(180deg, rgba(255, 248, 226, 0.08), rgba(255, 248, 226, 0) 45%),
+            var(--lg-surface-dock);
+        border-color: rgba(230, 193, 90, 0.24);
+        box-shadow:
+            0 20px 48px rgba(0, 0, 0, 0.6),
+            inset 0 1px 0 rgba(255, 248, 226, 0.2),
+            inset 0 -1px 0 rgba(230, 193, 90, 0.08);
+        backdrop-filter: var(--lg-blur-strong);
+        -webkit-backdrop-filter: var(--lg-blur-strong);
+    }
+}
+
+@media (max-width: 640px) {
+    .app-shell > .navbar {
+        background:
+            linear-gradient(180deg, rgba(255, 248, 226, 0.06), rgba(255, 248, 226, 0) 30%),
+            rgba(20, 17, 11, 0.8);
+        backdrop-filter: blur(30px) saturate(180%);
+        -webkit-backdrop-filter: blur(30px) saturate(180%);
+    }
+}
+
+/* Segmented control & search glass */
+.feed-tabs {
+    position: relative;
+    isolation: isolate;
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.025), rgba(255, 248, 226, 0) 60%),
+        rgba(12, 10, 7, 0.66);
+    border: 1px solid rgba(230, 193, 90, 0.18);
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 248, 226, 0.06);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+.feed-tab {
+    transition: color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring-soft);
+}
+
+.search-bar {
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.045), rgba(255, 248, 226, 0) 55%),
+        rgba(20, 16, 11, 0.72);
+    border-color: rgba(230, 193, 90, 0.2);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 248, 226, 0.12);
+    backdrop-filter: var(--lg-blur);
+    -webkit-backdrop-filter: var(--lg-blur);
+    transition: border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring-soft);
+}
+
+.search-bar:focus-within {
+    border-color: rgba(241, 220, 154, 0.46);
+    box-shadow:
+        0 0 0 4px rgba(230, 193, 90, 0.09),
+        0 20px 44px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 248, 226, 0.18);
+}
+
+.search-field input[type="search"] {
+    background: rgba(5, 5, 4, 0.46);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+    transition: background-color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-fast) ease;
+}
+
+.directory-toolbar {
+    background: rgba(20, 16, 11, 0.72);
+    backdrop-filter: var(--lg-blur);
+    -webkit-backdrop-filter: var(--lg-blur);
+    box-shadow: var(--lg-shadow);
+    transition: border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-fast) ease;
+}
+
+.directory-toolbar:focus-within {
+    border-color: rgba(241, 220, 154, 0.42);
+    box-shadow: 0 0 0 4px rgba(230, 193, 90, 0.08), var(--lg-shadow);
+}
+
+/* --------------------------------------------------------------------------
+   Morphing liquid selection pill (.feed-tabs & .navbar)
+   -------------------------------------------------------------------------- */
+
+.lg-glass-pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: var(--radius-pill);
+    opacity: 0;
+    will-change: transform, width, height;
+    transition:
+        transform var(--lg-t-spring) var(--lg-spring),
+        width var(--lg-t-spring) var(--lg-spring),
+        height var(--lg-t-spring) var(--lg-spring),
+        opacity var(--lg-t-fast) ease,
+        border-radius var(--lg-t-med) var(--lg-spring-soft);
+}
+
+.lg-pill-host {
+    position: relative;
+}
+
+.app-shell > .navbar.lg-pill-host {
+    position: sticky;
+}
+
+@media (max-width: 900px) {
+    .app-shell > .navbar.lg-pill-host {
+        position: fixed;
+    }
+}
+
+.lg-pill-host > .feed-tab,
+.lg-pill-host > .navbar-item {
+    position: relative;
+    z-index: 1;
+}
+
+.feed-tabs > .lg-glass-pill {
+    border-radius: var(--radius-pill);
+    background:
+        linear-gradient(180deg, rgba(255, 250, 228, 0.14), rgba(255, 250, 228, 0) 55%),
+        linear-gradient(135deg, rgba(230, 193, 90, 0.3), rgba(169, 118, 26, 0.24)),
+        rgba(62, 47, 16, 0.45);
+    border: 1px solid rgba(241, 220, 154, 0.5);
+    box-shadow:
+        0 8px 22px rgba(230, 193, 90, 0.16),
+        inset 0 1px 0 rgba(255, 250, 230, 0.42),
+        inset 0 -1px 0 rgba(230, 193, 90, 0.14);
+    backdrop-filter: blur(14px) saturate(180%);
+    -webkit-backdrop-filter: blur(14px) saturate(180%);
+}
+
+.app-shell > .navbar > .lg-glass-pill {
+    border-radius: 12px;
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.09), rgba(255, 248, 226, 0) 60%),
+        linear-gradient(135deg, rgba(230, 193, 90, 0.2), rgba(169, 118, 26, 0.12)),
+        rgba(52, 40, 16, 0.42);
+    border: 1px solid rgba(230, 193, 90, 0.32);
+    box-shadow:
+        0 10px 26px rgba(0, 0, 0, 0.32),
+        inset 0 1px 0 rgba(255, 248, 226, 0.26),
+        inset 0 -1px 0 rgba(230, 193, 90, 0.1);
+    backdrop-filter: blur(16px) saturate(170%);
+    -webkit-backdrop-filter: blur(16px) saturate(170%);
+}
+
+@media (max-width: 900px) {
+    .app-shell > .navbar > .lg-glass-pill {
+        border-radius: var(--radius-pill);
+    }
+}
+
+@media (max-width: 640px) {
+    .app-shell > .navbar > .lg-glass-pill {
+        border-radius: 14px;
+    }
+}
+
+.feed-tabs.lg-pill-active .feed-tab.active {
+    color: var(--lg-highlight);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.feed-tabs.lg-pill-active .feed-tab.active i {
+    opacity: 1;
+}
+
+.app-shell > .navbar.lg-pill-active .navbar-item.active {
+    color: var(--lg-highlight);
+    background: transparent;
+    box-shadow: none;
+}
+
+.app-shell > .navbar.lg-pill-active .navbar-item.active::before {
+    opacity: 0;
+    transform: scaleY(0.35);
+}
+
+/* --------------------------------------------------------------------------
+   Cards & glass surfaces (no heavy backdrop blur on long feeds)
+   -------------------------------------------------------------------------- */
+
+.message,
+.composer,
+.rail-card,
+.user-card,
+.feature-card,
+.auth-split .auth-card,
+.profile-hero {
+    border-color: rgba(230, 193, 90, 0.17);
+    box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.36),
+        inset 0 1px 0 rgba(255, 248, 226, 0.08),
+        inset 0 -1px 0 rgba(230, 193, 90, 0.04);
+}
+
+.message {
+    background:
+        linear-gradient(165deg, rgba(255, 248, 226, 0.04), rgba(255, 248, 226, 0) 36%),
+        var(--lg-card-bg);
+    transition:
+        translate var(--lg-t-med) var(--lg-spring-soft),
+        border-color var(--lg-t-fast) ease,
+        box-shadow var(--lg-t-med) ease;
+}
+
+.message:hover {
+    translate: 0 -3px;
+    border-color: rgba(230, 193, 90, 0.32);
+    box-shadow:
+        0 26px 56px rgba(0, 0, 0, 0.5),
+        0 0 0 1px rgba(230, 193, 90, 0.06),
+        inset 0 1px 0 rgba(255, 248, 226, 0.14);
+}
+
+.message.mentioned {
+    border-color: rgba(230, 193, 90, 0.42);
+}
+
+.composer {
+    background:
+        radial-gradient(560px 200px at 10% -20%, rgba(230, 193, 90, 0.11), transparent 70%),
+        linear-gradient(180deg, rgba(255, 248, 226, 0.04), rgba(255, 248, 226, 0) 40%),
+        rgba(21, 17, 11, 0.92);
+    transition: border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-med) ease;
+}
+
+.composer:focus-within {
+    border-color: rgba(241, 220, 154, 0.4);
+    box-shadow:
+        0 0 0 4px rgba(230, 193, 90, 0.07),
+        0 26px 60px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 248, 226, 0.14);
+}
+
+.composer textarea,
+.reply-form textarea,
+.thread-composer textarea,
+.form-stack input,
+.form-stack textarea,
+.form-stack select {
+    transition: border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, transform var(--lg-t-fast) ease;
+}
+
+.composer textarea:focus,
+.reply-form textarea:focus {
+    box-shadow: 0 0 0 4px rgba(230, 193, 90, 0.09), inset 0 1px 0 rgba(255, 248, 226, 0.08);
+}
+
+.rail-card {
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.04), rgba(255, 248, 226, 0) 45%),
+        rgba(21, 17, 11, 0.9);
+    transition: transform var(--lg-t-med) var(--lg-spring-soft), border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-med) ease;
+}
+
+.rail-card:hover {
+    border-color: rgba(230, 193, 90, 0.26);
+}
+
+.pulse-stat {
+    background: rgba(0, 0, 0, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.04);
+    transition: transform var(--lg-t-med) var(--lg-spring), border-color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease;
+}
+
+.pulse-stat:hover {
+    transform: translateY(-2px);
+    background: rgba(230, 193, 90, 0.06);
+}
+
+.tag-chip {
+    transition: color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring);
+}
+
+.tag-chip:hover {
+    transform: translateY(-2px) scale(1.03);
+}
+
+.user-card {
+    background:
+        linear-gradient(165deg, rgba(255, 248, 226, 0.04), rgba(255, 248, 226, 0) 42%),
+        rgba(21, 17, 11, 0.9);
+    transition: transform var(--lg-t-med) var(--lg-spring-soft), border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-med) ease;
+}
+
+.user-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(230, 193, 90, 0.3);
+}
+
+.auth-split .auth-card {
+    background:
+        linear-gradient(165deg, rgba(255, 248, 226, 0.045), rgba(255, 248, 226, 0) 38%),
+        rgba(21, 17, 11, 0.92);
+    box-shadow: var(--lg-shadow);
+}
+
+.auth-aside {
+    border-color: rgba(230, 193, 90, 0.2);
+    box-shadow:
+        var(--shadow),
+        inset 0 1px 0 rgba(255, 248, 226, 0.12);
+}
+
+.feature-card {
+    transition: transform var(--lg-t-med) var(--lg-spring-soft), border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-med) ease;
+}
+
+.stat-box {
+    transition: transform var(--lg-t-med) var(--lg-spring), border-color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease;
+}
+
+/* Pointer-tracked specular sheen overlay (injected by JS, pointer-events none) */
+.lg-surface-host {
+    position: relative;
+}
+
+.lg-sheen {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(300px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgba(241, 220, 154, 0.085), rgba(230, 193, 90, 0.03) 38%, transparent 68%);
+    opacity: 0;
+    transition: opacity var(--lg-t-med) ease;
+}
+
+.lg-surface-host:hover > .lg-sheen {
+    opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Popovers, inline panels & flash banners
+   -------------------------------------------------------------------------- */
+
+.mention-list {
+    background: rgba(26, 21, 13, 0.88);
+    border-color: rgba(230, 193, 90, 0.28);
+    border-radius: 16px;
+    box-shadow: var(--lg-shadow);
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+}
+
+.mentionItem {
+    border-radius: 10px;
+    transition: background-color var(--lg-t-fast) ease, color var(--lg-t-fast) ease, transform var(--lg-t-fast) var(--lg-spring-soft);
+}
+
+.mentionItem.active,
+.mentionItem:hover {
+    background: rgba(230, 193, 90, 0.16);
+    color: #f8e3a1;
+}
+
+.mentionItem:active {
+    transform: scale(0.98);
+}
+
+.advanced-panel {
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.03), rgba(255, 248, 226, 0) 50%),
+        rgba(10, 8, 5, 0.56);
+    border-color: rgba(230, 193, 90, 0.2);
+    border-radius: 16px;
+    box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.06);
+    transform-origin: top left;
+}
+
+.new-chat-panel {
+    margin: 4px 10px 12px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(230, 193, 90, 0.2);
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.03), rgba(255, 248, 226, 0) 50%),
+        rgba(10, 8, 5, 0.5);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 226, 0.06);
+    transform-origin: top right;
+}
+
+.mention-list {
+    transform-origin: top left;
+}
+
+/* Flashes: translucent tinted glass with preserved semantic hues */
+.flash {
+    position: relative;
+    border-radius: 16px;
+    padding-right: 48px;
+    background: rgba(24, 20, 14, 0.84);
+    border-color: rgba(230, 193, 90, 0.24);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 248, 226, 0.14);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    animation: lgFlashIn 0.48s var(--lg-spring) both;
+    transition: border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-fast) ease;
+}
+
+.flash:nth-child(2) { animation-delay: 45ms; }
+.flash:nth-child(3) { animation-delay: 90ms; }
+.flash:nth-child(4) { animation-delay: 135ms; }
+
+.flash > i:first-child {
+    flex: 0 0 auto;
+}
+
+.flash > span {
+    flex: 1 1 auto;
+}
+
+.flash.success {
+    color: #a7f3d0;
+    background: rgba(16, 42, 30, 0.82);
+    border-color: rgba(52, 211, 153, 0.32);
+}
+
+.flash.error {
+    color: #fecaca;
+    background: rgba(48, 20, 20, 0.82);
+    border-color: rgba(248, 113, 113, 0.34);
+}
+
+.flash.warning {
+    color: #fde68a;
+    background: rgba(46, 34, 12, 0.84);
+    border-color: rgba(251, 191, 36, 0.32);
+}
+
+.flash.info {
+    color: #f7e3a1;
+    background: rgba(40, 31, 12, 0.84);
+    border-color: rgba(230, 193, 90, 0.3);
+}
+
+.flash[hidden] {
+    display: none !important;
+}
+
+.flash-close {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    display: inline-grid;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.05);
+    color: inherit;
+    opacity: 0.75;
+    cursor: pointer;
+    transition: opacity var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, transform var(--lg-t-fast) var(--lg-spring);
+}
+
+.flash-close:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.14);
+    transform: translateY(-50%) scale(1.08);
+}
+
+.flash-close:active {
+    transform: translateY(-50%) scale(0.92);
+}
+
+.flash-close i {
+    font-size: 0.78rem !important;
+}
+
+@keyframes lgFlashIn {
+    0% { opacity: 0; transform: translateY(-12px) scale(0.96); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* --------------------------------------------------------------------------
+   Buttons & tactile spring micro-interactions
+   -------------------------------------------------------------------------- */
+
+.btn,
+.btn-primary {
+    transition:
+        transform var(--lg-t-fast) var(--lg-spring-soft),
+        box-shadow var(--lg-t-fast) ease,
+        background-color var(--lg-t-fast) ease,
+        border-color var(--lg-t-fast) ease,
+        color var(--lg-t-fast) ease,
+        filter var(--lg-t-fast) ease;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #f6dc8d 0%, #e6c15a 38%, #c9962e 78%, #a9761a 120%);
+    box-shadow:
+        0 10px 26px rgba(230, 193, 90, 0.26),
+        inset 0 1px 0 rgba(255, 252, 232, 0.55),
+        inset 0 -1px 0 rgba(120, 80, 10, 0.28);
+}
+
+.btn-primary:hover {
+    filter: brightness(1.07) saturate(1.04);
+    transform: translateY(-1px);
+    box-shadow:
+        0 14px 32px rgba(230, 193, 90, 0.34),
+        inset 0 1px 0 rgba(255, 252, 232, 0.65),
+        inset 0 -1px 0 rgba(120, 80, 10, 0.24);
+}
+
+.btn:active:not(:disabled),
+.nav-compose:active,
+.nav-secondary:active,
+.feed-tab:active,
+.tag-chip:active,
+.icon-btn:active:not(:disabled),
+.file-picker:active {
+    transform: scale(0.95);
+    transition-duration: var(--lg-t-press);
+    transition-timing-function: ease-out;
+}
+
+.btn:disabled {
+    cursor: wait;
+}
+
+.icon-btn {
+    transition: color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring);
+}
+
+.icon-btn:hover {
+    transform: translateY(-1px);
+}
+
+.post-action-link,
+.favorite-btn {
+    transition: color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring);
+}
+
+.post-action-link:active,
+.favorite-btn:active {
+    transform: scale(0.94);
+    transition-duration: var(--lg-t-press);
+}
+
+@media (pointer: coarse) {
+    .post-action-link,
+    .favorite-btn,
+    .post-meta .btn,
+    .icon-btn {
+        position: relative;
+    }
+
+    .post-action-link::after,
+    .favorite-btn::after,
+    .post-meta .btn::after,
+    .icon-btn::after {
+        content: "";
+        position: absolute;
+        inset: -7px -4px;
+    }
+}
+
+/* Ripple & burst feedback */
+.btn-primary {
+    position: relative;
+    overflow: hidden;
+}
+
+.nav-compose {
+    position: relative;
+}
+
+.nav-compose .lg-ripple {
+    border-radius: 12px;
+}
+
+.like-btn i,
+.favorite-btn i {
+    position: relative;
+}
+
+.lg-ripple {
+    position: absolute;
+    left: var(--rx, 50%);
+    top: var(--ry, 50%);
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(255, 252, 236, 0.55) 0%, rgba(255, 246, 214, 0.26) 45%, rgba(255, 246, 214, 0) 75%);
+    transform: translate(-50%, -50%) scale(0);
+    animation: lgRipple 0.62s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.like-btn.lg-ripple-host .lg-ripple,
+.favorite-btn.lg-ripple-host .lg-ripple {
+    background: radial-gradient(circle, rgba(241, 220, 154, 0.45) 0%, rgba(230, 193, 90, 0.22) 45%, rgba(230, 193, 90, 0) 75%);
+}
+
+@keyframes lgRipple {
+    0% { opacity: 0.9; transform: translate(-50%, -50%) scale(0); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(24); }
+}
+
+.lg-burst {
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(241, 220, 154, 0.85);
+    pointer-events: none;
+    animation: lgBurst 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes lgBurst {
+    0% { opacity: 0.85; transform: scale(0.6); }
+    100% { opacity: 0; transform: scale(1.9); }
+}
+
+/* Neutralize legacy CSS heart pop once WAAPI is driving icon spring pops */
+.lg-waapi .like-btn.is-popping i,
+.lg-waapi .like-btn i.is-popping {
+    animation: none;
+}
+
+.like-btn i,
+.favorite-btn i {
+    display: inline-block;
+    transform-origin: center;
+}
+
+.post-action-link:active .fa-comment,
+.like-btn:hover i {
+    transform: scale(1.08);
+}
+
+.like-btn i,
+.favorite-btn i {
+    transition: transform var(--lg-t-med) var(--lg-spring-soft);
+}
+
+.favorite-btn:hover i {
+    transform: rotate(-10deg) scale(1.12);
+}
+
+/* Nav compose & send button icon flourish */
+.nav-compose i,
+.composer-actions .btn-primary i,
+.thread-send i {
+    transition: transform var(--lg-t-med) var(--lg-spring);
+}
+
+.nav-compose:hover i {
+    transform: rotate(-10deg) translateY(-1px);
+}
+
+.composer-actions .btn-primary:hover i,
+.thread-send:hover i {
+    transform: translate(2px, -2px) rotate(10deg);
+}
+
+/* Reply shortcut pulse */
+.reply-form.lg-flash-focus {
+    animation: lgFocusPulse 1.1s ease-out;
+}
+
+@keyframes lgFocusPulse {
+    0% { box-shadow: 0 0 0 0 rgba(230, 193, 90, 0.45); border-radius: 16px; }
+    100% { box-shadow: 0 0 0 14px rgba(230, 193, 90, 0); border-radius: 16px; }
+}
+
+/* Image preview & advanced panel spring curve upgrade */
+@keyframes previewIn {
+    0% { opacity: 0; transform: scale(0.86) translateY(6px); }
+    60% { opacity: 1; transform: scale(1.04) translateY(-1px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.image-preview-item,
+.advanced-panel {
+    animation: previewIn 0.38s var(--lg-spring-soft);
+}
+
+/* --------------------------------------------------------------------------
+   Inbox polish (glass conversation rows & PM bubbles)
+   -------------------------------------------------------------------------- */
+
+.conversation-row {
+    position: relative;
+    transition: background-color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, transform var(--lg-t-fast) var(--lg-spring-soft);
+}
+
+.conversation-row:hover {
+    transform: translateX(2px);
+}
+
+.conversation-row:active {
+    transform: scale(0.98);
+    transition-duration: var(--lg-t-press);
+}
+
+.inbox-search {
+    transition: border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease;
+}
+
+.inbox-search:focus-within {
+    border-color: rgba(241, 220, 154, 0.42);
+    box-shadow: 0 0 0 4px rgba(230, 193, 90, 0.08);
+}
+
+.pm-box {
+    will-change: auto;
+}
+
+/* --------------------------------------------------------------------------
+   Lightbox & Toasts
+   -------------------------------------------------------------------------- */
+
+.lightbox::backdrop {
+    background: rgba(4, 3, 2, 0.8);
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    animation: lgBackdropIn 0.26s ease-out;
+}
+
+@keyframes lgBackdropIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.lightbox-image {
+    animation: none;
+    will-change: transform, opacity;
+}
+
+.lightbox-close {
+    z-index: 2;
+    background: rgba(26, 21, 14, 0.78);
+    border-color: rgba(230, 193, 90, 0.32);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 248, 226, 0.22);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    transition: color var(--lg-t-fast) ease, border-color var(--lg-t-fast) ease, transform var(--lg-t-med) var(--lg-spring);
+}
+
+.lightbox-close:hover {
+    transform: rotate(90deg) scale(1.06);
+}
+
+.lightbox-close:active {
+    transform: rotate(90deg) scale(0.92);
+    transition-duration: var(--lg-t-press);
+}
+
+.toast {
+    border-radius: 16px;
+    border-color: rgba(230, 193, 90, 0.28);
+    background:
+        linear-gradient(180deg, rgba(255, 248, 226, 0.06), rgba(255, 248, 226, 0) 60%),
+        rgba(24, 19, 12, 0.86);
+    box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 248, 226, 0.2);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    animation: lgToastIn 0.46s var(--lg-spring) both;
+}
+
+.toast.is-leaving {
+    animation: lgToastOut 0.16s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes lgToastIn {
+    0% { opacity: 0; transform: translateY(18px) scale(0.92); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes lgToastOut {
+    to { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+
+/* --------------------------------------------------------------------------
+   Page entrance motion (no blocking, no lingering containing blocks)
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+    .app-shell > .page {
+        animation: lgPageEnter 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+}
+
+@keyframes lgPageEnter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Hide empty replies container even when template whitespace is present */
+.replies:not(:has(.reply)) {
+    display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion — instant, calm, fully legible UI
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+    body::after {
+        animation: none !important;
+        transform: none !important;
+        will-change: auto;
+    }
+
+    .js .reveal,
+    .js .reveal.is-visible {
+        opacity: 1 !important;
+        translate: none !important;
+        transform: none !important;
+        transition: none !important;
+    }
+
+    .lg-glass-pill {
+        transition: opacity 0.01ms linear !important;
+    }
+
+    .lg-sheen {
+        display: none !important;
+    }
+
+    .lg-ripple,
+    .lg-burst,
+    .flash,
+    .toast,
+    .toast.is-leaving,
+    .image-preview-item,
+    .advanced-panel,
+    .reply-form.lg-flash-focus {
+        animation: none !important;
+    }
+
+    .toast.is-leaving {
+        opacity: 0 !important;
+    }
+
+    .flash {
+        opacity: 1 !important;
+        transform: none !important;
+    }
+
+    .message:hover,
+    .user-card:hover,
+    .feature-card:hover,
+    .btn-primary:hover,
+    .tag-chip:hover,
+    .conversation-row:hover {
+        transform: none !important;
+    }
+
+    .btn:active:not(:disabled),
+    .feed-tab:active,
+    .tag-chip:active,
+    .icon-btn:active:not(:disabled) {
+        transform: none;
+    }
+
+    .lightbox::backdrop {
+        animation: none !important;
+    }
+
+    .app-shell > .page {
+        animation: none !important;
+    }
+}

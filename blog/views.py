@@ -8,10 +8,11 @@ from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
+from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -573,17 +574,20 @@ def post_message(request):
 @require_POST
 @ratelimit('social')
 def like_message(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     with transaction.atomic():
         if msg.liked_by.filter(pk=request.user.pk).exists():
             msg.liked_by.remove(request.user)
             liked = False
-            messages.info(request, 'Message unliked!')
+            if not is_ajax:
+                messages.info(request, 'Message unliked!')
         else:
             msg.liked_by.add(request.user)
             liked = True
-            messages.success(request, 'Message liked!')
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            if not is_ajax:
+                messages.success(request, 'Message liked!')
+    if is_ajax:
         return JsonResponse({'liked': liked, 'likes_count': msg.liked_by.count()})
     return redirect_back(request)
 
@@ -592,10 +596,12 @@ def like_message(request, pk):
 @require_POST
 @ratelimit('social')
 def favorite_message(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     msg.favorited_by.add(request.user)
-    messages.success(request, 'Message added to favorites!')
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+    if not is_ajax:
+        messages.success(request, 'Message added to favorites!')
+    if is_ajax:
         return JsonResponse({'favorited': True})
     return redirect_back(request)
 
@@ -619,10 +625,12 @@ def favorites(request):
 @require_POST
 @ratelimit('social')
 def unfavorite_message(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     msg.favorited_by.remove(request.user)
-    messages.success(request, 'Message removed from favorites!')
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+    if not is_ajax:
+        messages.success(request, 'Message removed from favorites!')
+    if is_ajax:
         return JsonResponse({'favorited': False})
     return redirect_back(request, fallback='favorites')
 
@@ -904,3 +912,54 @@ def unblock_user(request, username):
 
 def page_not_found(request, exception):
     return render(request, '404.html', status=404)
+
+
+@require_http_methods(['GET', 'HEAD'])
+def web_manifest(request):
+    manifest = {
+        'name': 'Message Board',
+        'short_name': 'Message Board',
+        'description': 'Community conversations, stories, and private chats.',
+        'start_url': '/',
+        'scope': '/',
+        'display': 'standalone',
+        'background_color': '#070707',
+        'theme_color': '#070707',
+        'icons': [
+            {
+                'src': staticfiles_storage.url('icon.png'),
+                'sizes': '512x512',
+                'type': 'image/png',
+                'purpose': 'any',
+            },
+            {
+                'src': staticfiles_storage.url('icons/icon-192.png'),
+                'sizes': '192x192',
+                'type': 'image/png',
+                'purpose': 'any',
+            },
+            {
+                'src': staticfiles_storage.url('icons/icon-maskable-192.png'),
+                'sizes': '192x192',
+                'type': 'image/png',
+                'purpose': 'maskable',
+            },
+            {
+                'src': staticfiles_storage.url('icons/icon-maskable-512.png'),
+                'sizes': '512x512',
+                'type': 'image/png',
+                'purpose': 'maskable',
+            },
+        ],
+    }
+    response = HttpResponse(
+        json.dumps(manifest, indent=2),
+        content_type='application/manifest+json',
+    )
+    response['Cache-Control'] = 'public, max-age=3600'
+    return response
+
+
+@require_http_methods(['GET', 'HEAD'])
+def favicon_redirect(request):
+    return redirect(staticfiles_storage.url('favicon.ico'))
