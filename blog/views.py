@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -12,6 +13,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
@@ -162,13 +164,32 @@ def home(request):
         feed_filter = 'all'
     q = (request.GET.get('q') or '').strip()[:200]
 
-    feed = visible_messages_for(request.user).order_by('-timestamp', '-id')
+    visible = visible_messages_for(request.user)
+    feed = visible.order_by('-timestamp', '-id')
     if feed_filter == 'following':
         feed = feed.filter(Q(author__in=request.user.following.all()) | Q(author=request.user))
     if q:
         feed = feed.filter(text__icontains=q)
 
     page_obj = paginate_queryset(request, feed, settings.POSTS_PER_PAGE)
+    following_ids = set(request.user.following.values_list('id', flat=True))
+    suggested_users = list(
+        active_community_users(request.user)
+        .exclude(pk__in=following_ids)
+        .annotate(follower_count=Count('follower_users', distinct=True))
+        .order_by('-follower_count', 'username')[:3]
+    )
+    trending_tags = list(
+        visible.exclude(hashtags__isnull=True)
+        .values('hashtags__name')
+        .annotate(count=Count('id'))
+        .order_by('-count', 'hashtags__name')[:6]
+    )
+    community_stats = {
+        'members': active_community_users().count(),
+        'posts': visible.count(),
+        'today': visible.filter(timestamp__gte=timezone.now() - timedelta(hours=24)).count(),
+    }
     return render(
         request,
         'index.html',
@@ -179,6 +200,10 @@ def home(request):
             'message_form': MessageForm(user=request.user),
             'feed_filter': feed_filter,
             'q': q,
+            'suggested_users': suggested_users,
+            'trending_tags': trending_tags,
+            'community_stats': community_stats,
+            'following_ids': following_ids,
         },
     )
 
@@ -552,10 +577,14 @@ def like_message(request, pk):
     with transaction.atomic():
         if msg.liked_by.filter(pk=request.user.pk).exists():
             msg.liked_by.remove(request.user)
+            liked = False
             messages.info(request, 'Message unliked!')
         else:
             msg.liked_by.add(request.user)
+            liked = True
             messages.success(request, 'Message liked!')
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'liked': liked, 'likes_count': msg.liked_by.count()})
     return redirect_back(request)
 
 
@@ -566,6 +595,8 @@ def favorite_message(request, pk):
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     msg.favorited_by.add(request.user)
     messages.success(request, 'Message added to favorites!')
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'favorited': True})
     return redirect_back(request)
 
 
@@ -591,6 +622,8 @@ def unfavorite_message(request, pk):
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     msg.favorited_by.remove(request.user)
     messages.success(request, 'Message removed from favorites!')
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'favorited': False})
     return redirect_back(request, fallback='favorites')
 
 

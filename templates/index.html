@@ -5,10 +5,10 @@
 {% block page_class %}page-feed{% endblock %}
 
 {% block content %}
-    <div class="page-head">
-        <div class="page-head-main">
-            <p class="eyebrow">Community</p>
-            <h1>Your feed</h1>
+    <section class="feed-hero">
+        <div class="feed-hero-copy">
+            <p class="eyebrow"><span class="live-dot" aria-hidden="true"></span> Community dispatch</p>
+            <h1>Your <em>feed</em></h1>
             <p class="page-subtitle">Share an update, drop a photo, or jump into a conversation.</p>
         </div>
         <div class="toolbar">
@@ -16,14 +16,18 @@
                 <i class="fas fa-circle-info" aria-hidden="true"></i> About
             </a>
         </div>
-    </div>
+    </section>
 
     <form method="GET" action="{% url 'home' %}" class="search-bar card" role="search">
         {% if feed_filter == 'following' %}
             <input type="hidden" name="feed" value="following">
         {% endif %}
-        <label class="sr-only" for="feedSearchInput">Search posts</label>
-        <input type="search" name="q" id="feedSearchInput" value="{{ q }}" placeholder="Search visible posts..." maxlength="200">
+        <div class="search-field">
+            <i class="fas fa-magnifying-glass search-field-icon" aria-hidden="true"></i>
+            <label class="sr-only" for="feedSearchInput">Search posts</label>
+            <input type="search" name="q" id="feedSearchInput" value="{{ q }}" placeholder="Search visible posts..." maxlength="200">
+            <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        </div>
         <button type="submit" class="btn btn-outline">
             <i class="fas fa-magnifying-glass" aria-hidden="true"></i> Search
         </button>
@@ -33,11 +37,15 @@
     </form>
 
     <nav class="feed-tabs" aria-label="Feed filter">
-        <a class="feed-tab{% if feed_filter == 'all' %} active{% endif %}" href="{% querystring feed="all" page=None %}" {% if feed_filter == 'all' %}aria-current="true"{% endif %}>All posts</a>
-        <a class="feed-tab{% if feed_filter == 'following' %} active{% endif %}" href="{% querystring feed="following" page=None %}" {% if feed_filter == 'following' %}aria-current="true"{% endif %}>Following</a>
+        <a class="feed-tab{% if feed_filter == 'all' %} active{% endif %}" href="{% querystring feed="all" page=None %}" {% if feed_filter == 'all' %}aria-current="true"{% endif %}>
+            <i class="fas fa-layer-group" aria-hidden="true"></i> All posts
+        </a>
+        <a class="feed-tab{% if feed_filter == 'following' %} active{% endif %}" href="{% querystring feed="following" page=None %}" {% if feed_filter == 'following' %}aria-current="true"{% endif %}>
+            <i class="fas fa-user-group" aria-hidden="true"></i> Following
+        </a>
     </nav>
 
-    <section class="composer card" aria-labelledby="composerTitle">
+    <section class="composer card" id="composer" aria-labelledby="composerTitle" data-composer>
         <div class="composer-head">
             <div class="post-avatar-placeholder" aria-hidden="true">{{ request.user.username|slice:":1"|upper }}</div>
             <div>
@@ -46,12 +54,17 @@
             </div>
         </div>
 
-        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" id="messageForm">
+        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" id="messageForm" data-max-images="{{ max_images_per_post }}">
             {% csrf_token %}
             {% include 'next_field.html' %}
             <label class="sr-only" for="messageInput">Message</label>
             <textarea id="messageInput" name="text" maxlength="{{ message_max_length }}" required placeholder="What's on your mind?">{{ message_form.text.value|default:'' }}</textarea>
-            <small class="field-hint">Press Enter for a new line. Ctrl/Cmd+Enter posts.</small>
+            <div class="composer-meta">
+                <small class="field-hint"><i class="fas fa-keyboard" aria-hidden="true"></i> Enter for a new line · Ctrl/Cmd+Enter posts</small>
+                <span class="char-counter" id="charCounter" aria-live="off"><span id="charCount">0</span> / {{ message_max_length }}</span>
+            </div>
+
+            <div id="imagePreview" class="image-preview" hidden aria-live="polite"></div>
 
             <div class="composer-actions">
                 <div class="composer-tools">
@@ -68,7 +81,7 @@
                     <i class="fas fa-paper-plane" aria-hidden="true"></i> Post
                 </button>
             </div>
-            <small class="field-hint">Up to {{ max_images_per_post }} images per post, PNG/JPG/GIF, {{ max_image_size_mb }} MB each. Images are resized and stripped of location metadata.</small>
+            <small class="field-hint composer-drop-hint">Drag &amp; drop images onto the composer · up to {{ max_images_per_post }} images, PNG/JPG/GIF, {{ max_image_size_mb }} MB each. Images are resized and stripped of location metadata.</small>
 
             <div id="advancedSettings" class="advanced-panel" hidden>
                 <label for="hiddenFrom"><strong>Hide from (optional)</strong></label>
@@ -115,6 +128,93 @@
     </section>
 
     {% include 'includes/pagination.html' %}
+{% endblock %}
+
+{% block right_rail %}
+<aside class="right-rail" aria-label="Community highlights">
+    <section class="rail-card pulse-card">
+        <div class="rail-card-head">
+            <h2>Community pulse</h2>
+            <span class="pulse-live" aria-hidden="true"><span class="live-dot"></span>Live</span>
+        </div>
+        <div class="pulse-grid">
+            <div class="pulse-stat">
+                <span class="pulse-number" data-count-to="{{ community_stats.members }}">{{ community_stats.members }}</span>
+                <span class="pulse-label">Members</span>
+            </div>
+            <div class="pulse-stat">
+                <span class="pulse-number" data-count-to="{{ community_stats.posts }}">{{ community_stats.posts }}</span>
+                <span class="pulse-label">Posts</span>
+            </div>
+            <div class="pulse-stat">
+                <span class="pulse-number" data-count-to="{{ community_stats.today }}">{{ community_stats.today }}</span>
+                <span class="pulse-label">Last 24h</span>
+            </div>
+        </div>
+    </section>
+
+    {% if trending_tags %}
+    <section class="rail-card">
+        <div class="rail-card-head">
+            <h2>Trending tags</h2>
+            <i class="fas fa-arrow-trend-up" aria-hidden="true"></i>
+        </div>
+        <div class="tag-cloud">
+            {% for tag in trending_tags %}
+                <a class="tag-chip" href="{% url 'view_hashtag' tag=tag.hashtags__name %}">
+                    <span>#{{ tag.hashtags__name }}</span>
+                    <span class="tag-count">{{ tag.count }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="rail-card">
+        <div class="rail-card-head">
+            <h2>Who to follow</h2>
+            <a href="{% url 'users_directory' %}" class="rail-link">See all</a>
+        </div>
+        {% if suggested_users %}
+            <div class="suggest-list">
+                {% for person in suggested_users %}
+                    <div class="suggest-row">
+                        <a href="{% url 'profile' username=person.username %}" class="suggest-avatar" aria-hidden="true" tabindex="-1">
+                            {% if person.profile_picture %}
+                                <img src="{{ person.profile_picture.url }}" alt="" class="post-avatar">
+                            {% else %}
+                                <span class="post-avatar-placeholder">{{ person.username|slice:":1"|upper }}</span>
+                            {% endif %}
+                        </a>
+                        <div class="suggest-copy">
+                            <a href="{% url 'profile' username=person.username %}" class="suggest-name">{{ person.username }}</a>
+                            <span class="suggest-meta">{{ person.follower_count }} follower{% if person.follower_count != 1 %}s{% endif %}{% if person.bio %} · {{ person.bio|truncatechars:34 }}{% endif %}</span>
+                        </div>
+                        <form method="POST" action="{% url 'follow_user' username=person.username %}">
+                            {% csrf_token %}
+                            {% include 'next_field.html' %}
+                            <button type="submit" class="btn btn-follow btn-sm">Follow</button>
+                        </form>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="rail-muted">You're following everyone in the community.</p>
+        {% endif %}
+    </section>
+
+    <section class="rail-card shortcuts-card">
+        <div class="rail-card-head">
+            <h2>Shortcuts</h2>
+            <i class="fas fa-bolt" aria-hidden="true"></i>
+        </div>
+        <ul class="shortcut-list">
+            <li><kbd>/</kbd> <span>Focus search</span></li>
+            <li><kbd>n</kbd> <span>New post</span></li>
+            <li><kbd>Ctrl</kbd><kbd>↵</kbd> <span>Publish post</span></li>
+        </ul>
+    </section>
+</aside>
 {% endblock %}
 
 {% block scripts %}

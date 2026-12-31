@@ -2,31 +2,46 @@
 {% load blog_extras %}
 
 {% block title %}Login | Message Board{% endblock %}
-{% block page_class %}page-auth{% endblock %}
+{% block page_class %}page-auth page-auth-split{% endblock %}
 
 {% block content %}
-<div class="auth-card card">
-    <div class="auth-brand">
-        <span class="logo-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+<div class="auth-split">
+    <aside class="auth-aside" aria-label="About Message Board">
+        <span class="logo-mark auth-aside-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+        <p class="eyebrow">Message Board</p>
+        <h2 class="auth-quote">A quieter place to <em>think out loud.</em></h2>
+        <p class="auth-aside-copy">Thoughtful conversations in obsidian and gold — posts, replies, and private chats without the noise.</p>
+        <ul class="auth-points">
+            <li><i class="fas fa-bolt" aria-hidden="true"></i><span>Follow the people you care about</span></li>
+            <li><i class="fas fa-hashtag" aria-hidden="true"></i><span>Hashtags and mentions that actually work</span></li>
+            <li><i class="fas fa-lock" aria-hidden="true"></i><span>Private threads, blocks, and visibility controls</span></li>
+        </ul>
+        <p class="auth-aside-foot">Copyright &copy; {% now "Y" %} William Yao</p>
+    </aside>
+
+    <div class="auth-card card">
+        <div class="auth-brand">
+            <span class="logo-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+        </div>
+        <h1>Welcome back</h1>
+        <p class="page-subtitle">Log in to catch up with your community.</p>
+
+        {% include 'includes/non_field_errors.html' with form=form %}
+
+        <form method="POST" class="form-stack" novalidate>
+            {% csrf_token %}
+            {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
+            {% include 'includes/field.html' with field=form.username %}
+            {% include 'includes/password_field.html' with field=form.password %}
+            <button type="submit" class="btn btn-primary btn-block">Log in</button>
+        </form>
+
+        <p class="auth-switch auth-links-row">
+            <a href="{% url 'password_reset' %}">Forgot password?</a>
+        </p>
+        <p class="auth-switch">New to Message Board? <a href="{% url 'signup' %}">Create an account</a></p>
     </div>
-    <h1>Welcome back</h1>
-    <p class="page-subtitle">Log in to catch up with your community.</p>
-
-    {% include 'includes/non_field_errors.html' with form=form %}
-
-    <form method="POST" class="form-stack" novalidate>
-        {% csrf_token %}
-        {% if next %}
-            <input type="hidden" name="next" value="{{ next }}">
-        {% endif %}
-        {% include 'includes/field.html' with field=form.username %}
-        {% include 'includes/password_field.html' with field=form.password %}
-        <button type="submit" class="btn btn-primary btn-block">Log in</button>
-    </form>
-
-    <p class="auth-switch auth-links-row">
-        <a href="{% url 'password_reset' %}">Forgot password?</a>
-    </p>
-    <p class="auth-switch">New to Message Board? <a href="{% url 'signup' %}">Create an account</a></p>
 </div>
 {% endblock %}

@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
     <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+    <link rel="stylesheet" href="{% static 'css/refresh.css' %}">
     <link rel="icon" type="image/png" sizes="512x512" href="{% static 'icon.png' %}">
     <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
@@ -17,6 +18,7 @@
     {% block head %}{% endblock %}
 </head>
 <body class="{% if request.user.is_authenticated %}has-nav{% endif %}">
+    <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="topbar">
         <div class="topbar-inner">
             <a class="logo" href="{% url 'home' %}" aria-label="Message Board — home">
@@ -47,39 +49,55 @@
         </div>
     </header>
 
-    <main class="page {% block page_class %}{% endblock %}">
-        {% if messages %}
-            <div class="flashes" role="status" aria-live="polite">
-                {% for message in messages %}
-                    <div class="flash {{ message.tags }}">
-                        {% if 'success' in message.tags %}
-                            <i class="fas fa-circle-check" aria-hidden="true"></i>
-                        {% elif 'error' in message.tags %}
-                            <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
-                        {% elif 'warning' in message.tags %}
-                            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                        {% else %}
-                            <i class="fas fa-circle-info" aria-hidden="true"></i>
-                        {% endif %}
-                        <span>{{ message }}</span>
-                    </div>
-                {% endfor %}
-            </div>
+    <div class="app-shell{% if request.user.is_authenticated %} app-shell--with-nav{% else %} app-shell--guest{% endif %}">
+        {% if request.user.is_authenticated %}
+            {% include 'navbar.html' %}
         {% endif %}
 
-        {% block content %}{% endblock %}
-    </main>
+        <main id="main-content" class="page {% block page_class %}{% endblock %}">
+            {% if messages %}
+                <div class="flashes" role="status" aria-live="polite">
+                    {% for message in messages %}
+                        <div class="flash {{ message.tags }}">
+                            {% if 'success' in message.tags %}
+                                <i class="fas fa-circle-check" aria-hidden="true"></i>
+                            {% elif 'error' in message.tags %}
+                                <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+                            {% elif 'warning' in message.tags %}
+                                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                            {% else %}
+                                <i class="fas fa-circle-info" aria-hidden="true"></i>
+                            {% endif %}
+                            <span>{{ message }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </main>
+
+        {% block right_rail %}{% endblock %}
+    </div>
 
     <footer class="site-footer">
         <p>Copyright &copy; {% now "Y" %} William Yao. All rights reserved.</p>
     </footer>
 
-    {% if request.user.is_authenticated %}
-        {% include 'navbar.html' %}
-    {% endif %}
+    <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+    <dialog id="lightbox" class="lightbox" aria-label="Image preview">
+        <div class="lightbox-inner">
+            <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close image preview">
+                <i class="fas fa-xmark" aria-hidden="true"></i>
+            </button>
+            <img id="lightboxImage" class="lightbox-image" src="" alt="">
+        </div>
+    </dialog>
 
     <script src="{% static 'js/password_toggle.js' %}"></script>
     <script src="{% static 'js/main.js' %}"></script>
+    <script src="{% static 'js/refresh.js' %}"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

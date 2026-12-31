@@ -1,5 +1,6 @@
 {% load blog_extras %}
-<article class="message{% if msg.mentions_me %} mentioned{% endif %}" id="post-{{ msg.pk }}">
+{% with replies=msg.replies.all %}
+<article class="message reveal{% if msg.mentions_me %} mentioned{% endif %}" id="post-{{ msg.pk }}" data-post-id="{{ msg.pk }}">
     <header class="message-header">
         <a class="message-author" href="{% url 'profile' username=msg.author.username %}">
             {% if msg.author.profile_picture %}
@@ -8,7 +9,10 @@
                 <span class="post-avatar-placeholder" aria-hidden="true">{{ msg.author.username|slice:":1"|upper }}</span>
             {% endif %}
             <span class="author-meta">
-                <strong class="author-name">{{ msg.author.username }}</strong>
+                <span class="author-line">
+                    <strong class="author-name">{{ msg.author.username }}</strong>
+                    {% if msg.mentions_me %}<span class="mention-badge">Mentioned you</span>{% endif %}
+                </span>
                 <span class="post-timestamp">
                     <a href="{% url 'post_detail' pk=msg.pk %}" class="timestamp-link">
                         <time datetime="{{ msg.timestamp|date:'c' }}" data-localize>{{ msg.timestamp|date:"F d, Y" }}, at {{ msg.timestamp|date:"H:i" }}</time>
@@ -39,7 +43,7 @@
         {% if images %}
             <div class="message-image">
                 {% for img in images %}
-                    <a href="{{ img.image.url }}" target="_blank" rel="noopener noreferrer" class="post-image-link">
+                    <a href="{{ img.image.url }}" target="_blank" rel="noopener noreferrer" class="post-image-link" data-lightbox>
                         <img src="{{ img.image.url }}" alt="Image attached to post by {{ msg.author.username }}" loading="lazy" decoding="async">
                     </a>
                 {% endfor %}
@@ -49,66 +53,78 @@
 
     <footer class="post-meta">
         {% if request.user.is_authenticated %}
-            <form action="{% url 'like_message' pk=msg.pk %}" method="post">
+            <form action="{% url 'like_message' pk=msg.pk %}" method="post" data-ajax-action="like">
                 {% csrf_token %}
                 {% include 'next_field.html' %}
-                <button type="submit" class="btn btn-sm {% if msg.is_liked %}btn-success{% else %}btn-outline-success{% endif %}" aria-pressed="{% if msg.is_liked %}true{% else %}false{% endif %}" aria-label="Like post">
+                <button type="submit" class="btn btn-sm like-btn {% if msg.is_liked %}btn-success{% else %}btn-outline-success{% endif %}" aria-pressed="{% if msg.is_liked %}true{% else %}false{% endif %}" aria-label="Like post">
                     <i class="fas fa-heart" aria-hidden="true"></i>
-                    <span>{{ msg.likes_count }}</span>
+                    <span class="like-count">{{ msg.likes_count }}</span>
                 </button>
             </form>
 
             {% if msg.is_favorited %}
-                <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}">
+                <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}" data-ajax-action="favorite">
                     {% csrf_token %}
                     {% include 'next_field.html' %}
                     <button type="submit" class="favorite-btn favorited" aria-pressed="true">
-                        <i class="fas fa-star" aria-hidden="true"></i> Saved
+                        <i class="fas fa-star" aria-hidden="true"></i>
+                        <span class="favorite-label">Saved</span>
                     </button>
                 </form>
             {% else %}
-                <form method="POST" action="{% url 'favorite_message' pk=msg.pk %}">
+                <form method="POST" action="{% url 'favorite_message' pk=msg.pk %}" data-ajax-action="favorite">
                     {% csrf_token %}
                     {% include 'next_field.html' %}
                     <button type="submit" class="favorite-btn" aria-pressed="false">
-                        <i class="far fa-star" aria-hidden="true"></i> Save
+                        <i class="far fa-star" aria-hidden="true"></i>
+                        <span class="favorite-label">Save</span>
                     </button>
                 </form>
             {% endif %}
+
+            <button type="button" class="post-action-link" data-reply-focus="reply-{{ msg.pk }}">
+                <i class="far fa-comment" aria-hidden="true"></i>
+                <span>Reply{% if replies %}<span class="action-count">{{ replies|length }}</span>{% endif %}</span>
+            </button>
         {% else %}
             <span class="likers-info">{{ msg.likes_count }} like{% if msg.likes_count != 1 %}s{% endif %}</span>
         {% endif %}
 
-        <a href="{% url 'post_detail' pk=msg.pk %}" class="permalink-link">Permalink</a>
+        <button type="button" class="post-action-link" data-copy-link="{{ request.scheme }}://{{ request.get_host }}{% url 'post_detail' pk=msg.pk %}">
+            <i class="fas fa-link" aria-hidden="true"></i>
+            <span>Copy link</span>
+        </button>
+
+        <a href="{% url 'post_detail' pk=msg.pk %}" class="permalink-link">
+            <i class="far fa-clock" aria-hidden="true"></i> Permalink
+        </a>
     </footer>
 
-    {% with replies=msg.replies.all %}
-        <div class="replies" id="replies-{{ msg.pk }}" aria-label="Replies">
-            {% for reply in replies %}
-                <div class="reply">
-                    <div class="reply-head">
-                        <a href="{% url 'profile' username=reply.author.username %}" class="reply-author"><strong>{{ reply.author.username }}</strong></a>
-                        <time class="reply-time" datetime="{{ reply.created_at|date:'c' }}" data-localize>{{ reply.created_at|date:"H:i" }}</time>
-                    </div>
-                    <div class="reply-text">{{ reply.text|post_text }}</div>
-                    {% if reply.author_id == request.user.id %}
-                        <div class="reply-actions">
-                            <a href="{% url 'edit_reply' pk=reply.pk %}?next={{ request.get_full_path|urlencode }}">
-                                <i class="fas fa-pen" aria-hidden="true"></i> Edit
-                            </a>
-                            <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" data-confirm="Delete this reply?">
-                                {% csrf_token %}
-                                {% include 'next_field.html' %}
-                                <button type="submit" class="link-button">
-                                    <i class="fas fa-trash" aria-hidden="true"></i> Delete
-                                </button>
-                            </form>
-                        </div>
-                    {% endif %}
+    <div class="replies" id="replies-{{ msg.pk }}" aria-label="Replies">
+        {% for reply in replies %}
+            <div class="reply">
+                <div class="reply-head">
+                    <a href="{% url 'profile' username=reply.author.username %}" class="reply-author"><strong>{{ reply.author.username }}</strong></a>
+                    <time class="reply-time" datetime="{{ reply.created_at|date:'c' }}" data-localize>{{ reply.created_at|date:"H:i" }}</time>
                 </div>
-            {% endfor %}
-        </div>
-    {% endwith %}
+                <div class="reply-text">{{ reply.text|post_text }}</div>
+                {% if reply.author_id == request.user.id %}
+                    <div class="reply-actions">
+                        <a href="{% url 'edit_reply' pk=reply.pk %}?next={{ request.get_full_path|urlencode }}">
+                            <i class="fas fa-pen" aria-hidden="true"></i> Edit
+                        </a>
+                        <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" data-confirm="Delete this reply?">
+                            {% csrf_token %}
+                            {% include 'next_field.html' %}
+                            <button type="submit" class="link-button">
+                                <i class="fas fa-trash" aria-hidden="true"></i> Delete
+                            </button>
+                        </form>
+                    </div>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
 
     {% if request.user.is_authenticated %}
         <form method="POST" action="{% url 'reply' pk=msg.pk %}" class="reply-form">
@@ -122,3 +138,4 @@
         </form>
     {% endif %}
 </article>
+{% endwith %}

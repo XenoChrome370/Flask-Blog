@@ -1,4 +1,11 @@
 <nav class="navbar" aria-label="Primary navigation">
+    <div class="nav-rail-head">
+        <span class="nav-rail-eyebrow">Navigate</span>
+        <a href="{% url 'home' %}#composer" class="nav-compose">
+            <i class="fas fa-feather-pointed" aria-hidden="true"></i>
+            <span>New post</span>
+        </a>
+    </div>
     <a href="{% url 'home' %}" class="navbar-item {% if request.resolver_match.url_name == 'home' %}active{% endif %}" {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %} aria-label="Home">
         <i class="fas fa-house" aria-hidden="true"></i>
         <span>Home</span>
@@ -18,4 +25,14 @@
             <span class="nav-unread-count" aria-hidden="true">{{ unread_count }}</span>
         {% endif %}
     </a>
+    <div class="nav-rail-foot">
+        <a href="{% url 'favorites' %}" class="nav-secondary {% if request.resolver_match.url_name == 'favorites' %}active{% endif %}">
+            <i class="far fa-star" aria-hidden="true"></i>
+            <span>Saved</span>
+        </a>
+        <a href="{% url 'about' %}" class="nav-secondary {% if request.resolver_match.url_name == 'about' %}active{% endif %}">
+            <i class="fas fa-circle-info" aria-hidden="true"></i>
+            <span>About</span>
+        </a>
+    </div>
 </nav>

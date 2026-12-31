@@ -12,9 +12,16 @@
 </div>
 
 {% if user_list %}
+    <div class="directory-toolbar card">
+        <i class="fas fa-user-magnifying-glass" aria-hidden="true"></i>
+        <label class="sr-only" for="userFilter">Filter people</label>
+        <input type="search" id="userFilter" placeholder="Filter people by name or bio..." autocomplete="off">
+        <span class="count-pill" id="userFilterCount">{{ page_obj.paginator.count }} people</span>
+    </div>
+    <p class="directory-empty" id="directoryEmpty" hidden>No one matches that search.</p>
     <div class="users-grid">
         {% for user in user_list %}
-            <article class="user-card">
+            <article class="user-card reveal" data-filter-text="{{ user.username }} {{ user.bio|default:'' }}">
                 <div class="user-card-header">
                     {% if user.profile_picture %}
                         <img src="{{ user.profile_picture.url }}" alt="{{ user.username }}" class="user-avatar">
