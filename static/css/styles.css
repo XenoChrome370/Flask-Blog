@@ -1816,6 +1816,7 @@ body.has-nav .page-inbox {
 .thread-empty {
     margin: auto;
     padding: 28px 18px;
+    max-width: calc(100% - 32px);
 }
 
 .inbox-thread {
