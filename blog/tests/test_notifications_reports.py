@@ -244,6 +244,12 @@ class NotificationsReportsAndAccountTests(BaseTestCase):
         banned_follower.save(update_fields=['banned'])
         banned_follower.following.add(self.alice)
         self.carol.following.add(self.alice)
+        banned_follower.following.add(self.bob)
+        self.carol.following.add(self.bob)
+
+        directory = self.client.get('/users/?q=bob')
+        bob_row = [user for user in directory.context['user_list'] if user.pk == self.bob.pk][0]
+        self.assertEqual(bob_row.follower_count, 1)
 
         page = self.client.get(f'/messages/{post.pk}/')
         self.assertEqual(page.status_code, 200)
@@ -258,6 +264,30 @@ class NotificationsReportsAndAccountTests(BaseTestCase):
         follower_names = [user.username for user in profile.context['followers']]
         self.assertNotIn('bannedfan', follower_names)
         self.assertNotIn('carol', follower_names)
+
+    def test_reply_hashtags_appear_on_hashtag_pages(self):
+        post = Message.objects.create(author=self.bob, text='plain post no tag')
+        self.client.post(f'/messages/{post.pk}/reply/', {'text': 'love #onlyreplytag', 'next': '/'})
+        page = self.client.get('/hashtags/onlyreplytag/')
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'plain post no tag')
+        self.assertContains(page, 'love <a href="/hashtags/onlyreplytag/" class="hashtag">#onlyreplytag</a>')
+
+    def test_like_counts_exclude_banned_and_blocked_users(self):
+        post = Message.objects.create(author=self.bob, text='like visibility')
+        banned_liker = self.create_user('bannedliker')
+        post.liked_by.add(banned_liker, self.carol)
+        banned_liker.banned = True
+        banned_liker.save(update_fields=['banned'])
+
+        page = self.client.get(f'/messages/{post.pk}/')
+        self.assertEqual(page.context['msg'].likes_count, 1)
+        likes = self.client.get(reverse('message_likes', kwargs={'pk': post.pk}))
+        self.assertEqual([user.username for user in likes.context['likers']], ['carol'])
+
+        Block.objects.create(blocker=self.alice, blocked=self.carol)
+        blocked_page = self.client.get(f'/messages/{post.pk}/')
+        self.assertEqual(blocked_page.context['msg'].likes_count, 0)
 
     def test_invalid_profile_form_exposes_aria_describedby(self):
         response = self.client.post('/profile/', {'bio': 'ass', 'email': 'alice@example.com'})

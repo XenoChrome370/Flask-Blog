@@ -13,6 +13,9 @@ def _client_ip(request):
 
 def client_rate_key(request, scope, extra=''):
     parts = [scope, _client_ip(request)]
+    user = getattr(request, 'user', None)
+    if user is not None and getattr(user, 'is_authenticated', False):
+        parts.append(f'u{user.pk}')
     if extra:
         parts.append(extra.lower())
     return 'ratelimit:' + ':'.join(parts)

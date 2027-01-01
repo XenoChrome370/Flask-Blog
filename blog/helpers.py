@@ -18,10 +18,13 @@ from .models import (
     ConversationPin,
     Hashtag,
     Message,
+    MessageImage,
     Mute,
     Notification,
     PrivateMessage,
+    PrivateMessageImage,
     Reply,
+    ReplyImage,
     User,
 )
 
@@ -313,10 +316,27 @@ def conversation_pinned_ids(user):
     return set(ConversationPin.objects.filter(user=user).values_list('other_id', flat=True))
 
 
+def visible_like_queryset(likes_through, viewer, **filters):
+    queryset = likes_through.objects.filter(
+        user__is_active=True,
+        user__banned=False,
+        **filters,
+    )
+    if viewer and getattr(viewer, 'is_authenticated', False):
+        blocked_ids = blocked_peer_ids(viewer)
+        if blocked_ids:
+            queryset = queryset.exclude(user_id__in=blocked_ids)
+    return queryset
+
+
+def visible_like_count(liked_by, viewer):
+    return visible_follow_users(liked_by.all(), viewer).count()
+
+
 def _annotate_reply_state(queryset, user):
     likes_through = Reply._meta.get_field('liked_by').remote_field.through
     likes_subquery = Subquery(
-        likes_through.objects.filter(reply_id=OuterRef('pk'))
+        visible_like_queryset(likes_through, user, reply_id=OuterRef('pk'))
         .values('reply_id')
         .annotate(cnt=Count('pk'))
         .values('cnt')[:1],
@@ -365,7 +385,7 @@ def _base_message_queryset(user=None):
 def _annotate_message_state(queryset, user):
     likes_through = Message._meta.get_field('liked_by').remote_field.through
     likes_subquery = Subquery(
-        likes_through.objects.filter(message_id=OuterRef('pk'))
+        visible_like_queryset(likes_through, user, message_id=OuterRef('pk'))
         .values('message_id')
         .annotate(cnt=Count('pk'))
         .values('cnt')[:1],
@@ -477,7 +497,12 @@ def private_message_queryset():
 def unread_count_for(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return 0
-    queryset = PrivateMessage.objects.filter(receiver=user, read=False)
+    queryset = PrivateMessage.objects.filter(
+        receiver=user,
+        read=False,
+        sender__is_active=True,
+        sender__banned=False,
+    )
     blocked_ids = blocked_peer_ids(user)
     if blocked_ids:
         queryset = queryset.exclude(sender_id__in=blocked_ids)
@@ -531,7 +556,12 @@ def visible_follow_users(queryset, viewer):
 
 
 def visible_private_messages(user):
-    queryset = private_message_queryset().filter(Q(sender=user) | Q(receiver=user))
+    queryset = private_message_queryset().filter(Q(sender=user) | Q(receiver=user)).filter(
+        sender__is_active=True,
+        sender__banned=False,
+        receiver__is_active=True,
+        receiver__banned=False,
+    )
     blocked_ids = blocked_peer_ids(user)
     if blocked_ids:
         queryset = queryset.exclude(sender_id__in=blocked_ids).exclude(receiver_id__in=blocked_ids)
@@ -545,7 +575,12 @@ def thread_queryset(user, other):
 
 
 def conversations_for(user):
-    base = PrivateMessage.objects.filter(Q(sender=user) | Q(receiver=user))
+    base = PrivateMessage.objects.filter(Q(sender=user) | Q(receiver=user)).filter(
+        sender__is_active=True,
+        sender__banned=False,
+        receiver__is_active=True,
+        receiver__banned=False,
+    )
     blocked_ids = blocked_peer_ids(user)
     if blocked_ids:
         base = base.exclude(sender_id__in=blocked_ids).exclude(receiver_id__in=blocked_ids)
@@ -658,3 +693,73 @@ def active_community_users(exclude_user=None):
         if blocked_ids:
             queryset = queryset.exclude(pk__in=blocked_ids)
     return queryset
+
+
+def community_user_or_none(username):
+    if not username:
+        return None
+    return User.objects.filter(username=username, is_active=True, banned=False).first()
+
+
+def media_access_for(user, relative_name):
+    """Return (allowed, cache_control) for a stored media path."""
+    name = (relative_name or '').lstrip('/')
+    if not name or not user or not getattr(user, 'is_authenticated', False):
+        return False, None
+
+    staff = bool(getattr(user, 'is_staff', False))
+    profile_owner = User.objects.filter(profile_picture=name).first()
+    if profile_owner is not None:
+        if staff or (profile_owner.is_active and not profile_owner.banned):
+            return True, 'private, max-age=3600'
+        return False, None
+
+    message_image = (
+        MessageImage.objects.select_related('message', 'message__author')
+        .filter(image=name)
+        .first()
+    )
+    if message_image is not None:
+        if staff or visible_messages_for(user).filter(pk=message_image.message_id).exists():
+            return True, 'private, max-age=3600'
+        return False, None
+
+    reply_image = (
+        ReplyImage.objects.select_related('reply', 'reply__author', 'reply__message')
+        .filter(image=name)
+        .first()
+    )
+    if reply_image is not None:
+        if staff:
+            return True, 'private, max-age=3600'
+        reply = reply_image.reply
+        if (
+            visible_replies_queryset(user).filter(pk=reply.pk).exists()
+            and visible_messages_for(user).filter(pk=reply.message_id).exists()
+        ):
+            return True, 'private, max-age=3600'
+        return False, None
+
+    pm_image = (
+        PrivateMessageImage.objects.select_related(
+            'private_message',
+            'private_message__sender',
+            'private_message__receiver',
+        )
+        .filter(image=name)
+        .first()
+    )
+    if pm_image is not None:
+        pm = pm_image.private_message
+        if staff:
+            return True, 'private, no-store'
+        if user.pk not in (pm.sender_id, pm.receiver_id):
+            return False, None
+        other = pm.receiver if pm.sender_id == user.pk else pm.sender
+        if other.banned or not other.is_active or is_blocked_between(user, other):
+            return False, None
+        if pm.deleted:
+            return False, None
+        return True, 'private, no-store'
+
+    return False, None

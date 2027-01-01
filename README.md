@@ -5,7 +5,7 @@ A Django social community application with user accounts, posts, image attachmen
 ## Features
 
 - **Accounts & sessions:** signup, login, POST-only logout, 7-day sessions (saved only when modified, not on every request), password change, password reset by email with single-use expiring links, unique emails when an address is set, and self-serve account deletion with password confirmation.
-- **Ban moderation:** ban/unban from Django admin. Banned users are logged out on their next request, cannot log in, and their accounts and posts are hidden from feeds, profiles, hashtags, directory, mentions, and chats. Ban status is only revealed after a correct password is supplied.
+- **Ban moderation:** ban/unban from Django admin. Banned users are logged out on their next request, cannot log in, and their accounts and posts are hidden from feeds, profiles, hashtags, directory, mentions, chats, follow/block/mute actions, and uploaded media. Ban status is only revealed after a correct password is supplied.
 - **Posts & visibility:** text posts with up to 5 images, optional quote of another visible post, per-post `hidden_from` visibility, and `@username` mentions. `hidden_from` and block rules are enforced on Home, profiles, hashtag pages, favorites, post permalinks, search, quotes, shares, and like/favorite/reply endpoints (hidden post IDs return 404). Quote posts may omit a comment; if the original is later hidden, deleted, or blocked, viewers see “Post unavailable”.
 - **Feeds:** **All posts** and **Following** tabs, server-side search across visible posts, and paginated lists everywhere (Home, profile, hashtag, favorites, directory). Composer text is saved as a browser draft until you post. Timestamps show relative time such as `2h ago`.
 - **Interactions:** like/unlike, save/favorite, replies, quotes, share-to-DM, and owner editing/deleting. Replies can include up to 3 images, likes, and one level of nested replies. Post editing supports text, `hidden_from`, adding new images, and removing existing images. Invalid profile and edit forms re-render with your input intact and inline errors linked via `aria-describedby`.
@@ -85,7 +85,8 @@ Configured in `config/settings.py`:
 - **Formats:** PNG, JPEG, and GIF (extension *and* Pillow-decoded format must match; spoofed extensions and non-images are rejected before any database row is created).
 - **Limits:** 5 MB per image (`MAX_IMAGE_FILE_SIZE`), 5 images per post (`MAX_IMAGES_PER_POST`) and per private message (`MAX_IMAGES_PER_PM`), 3 images per reply (`MAX_IMAGES_PER_REPLY`), 40 MP source pixel cap (`MAX_IMAGE_PIXELS`), max 300 GIF frames (`MAX_GIF_FRAMES`).
 - **Text lengths:** posts 5,000 characters, private messages 5,000, replies 1,000, bio 500. Quote posts may have empty text; replies need text or at least one image.
-- **Normalization:** JPEG and PNG images are re-encoded via Pillow — orientation EXIF is applied, other EXIF metadata (including GPS location) is stripped, and images are downscaled to fit `MAX_IMAGE_DIMENSION` (1920 px; avatars `AVATAR_MAX_DIMENSION` = 512 px). JPEGs save as quality-85 progressive JPEG; images with transparency save as PNG. Animated GIFs are verified and preserved as GIF.
+- **Normalization:** JPEG, PNG, and GIF images are re-encoded via Pillow — orientation EXIF is applied, other EXIF metadata (including GPS location) is stripped, and images are downscaled to fit `MAX_IMAGE_DIMENSION` (1920 px; avatars `AVATAR_MAX_DIMENSION` = 512 px). JPEGs save as quality-85 progressive JPEG; images with transparency save as PNG. Animated GIFs are re-encoded with animation preserved so trailing polyglot payloads are discarded. Stored filenames are random UUIDs rather than the original client name.
+- **Authorized media:** `/media/` is served by Django for signed-in members only. Profile pictures require an active, non-banned owner. Post and reply images follow the same visibility rules as the posts themselves. Private-message images are limited to the two participants in an available conversation. Staff can read stored media for moderation.
 - **Atomicity & cleanup:** all image validation/normalization happens before any database write. Database creation runs inside `transaction.atomic()` and uploaded storage files are tracked and deleted immediately if creation fails. Deleting rows or replacing profile pictures deletes stored files via `transaction.on_commit`, so a rolled-back transaction never deletes a file still referenced by the database.
 
 ## Environment Variables
@@ -127,10 +128,11 @@ python manage.py runserver
 
 Lightweight rate limits use Django's cache framework and return HTTP `429` with `Retry-After`. Defaults live in `RATE_LIMITS` in `config/settings.py`:
 
-- Login: 10 failed/attempted POSTs per 5 minutes per IP + username (GET page loads are never limited).
+- Login: 10 failed/attempted POSTs per 5 minutes per IP + username (GET page loads are never limited). Password change and account deletion reuse this limit, keyed by IP and signed-in user.
 - Signup: 10/hour per IP.
 - Password reset requests: 5/hour per IP.
-- Posts: 30/5 min; replies: 60/5 min; private messages: 60/5 min; social actions (like/favorite/follow/block): 120/5 min; reports: 20/5 min.
+- Posts: 30/5 min, including post edits, post deletes, and profile updates; replies: 60/5 min, including reply edits and deletes; private messages: 60/5 min, including API edit/delete; social actions (like/favorite/follow/block): 120/5 min; reports: 20/5 min.
+- Authenticated limits are keyed by IP and user id so one account cannot exhaust another account's bucket on the same IP.
 
 The default `LocMemCache` is per-process and resets on restart; use a shared cache backend (such as Redis) when running multiple production worker processes.
 
@@ -142,6 +144,7 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 - `/messages/<id>/like/` `/favorite/` `/unfavorite/` `/reply/` `/pin/` `/unpin/` — `POST` interaction endpoints
 - `/messages/<id>/likes/` — People who liked a visible post
 - `/messages/<id>/quote/` `/share/` — Quote a post (GET/POST) or share it to a private message (GET/POST)
+- `/media/<path>` — Authorized upload serving for profile, post, reply, and private-message images (requires login)
 - `/messages/<id>/edit/` `/delete/` `/report/` — Edit (GET/POST), delete (`POST`), or report (`POST`) a post
 - `/replies/<id>/like/` `/edit/` `/delete/` `/report/` — Like (`POST`), edit, delete, or report a reply
 - `/favorites/` — Saved posts (requires login)
@@ -202,7 +205,7 @@ Each message object is `{id, sender, receiver, message, images, read, read_at, e
    ```
 
    Static files use `AppStaticFilesStorage` (manifest content-hashed URLs in production after `collectstatic`, plain URLs in development and tests without requiring `collectstatic`).
-3. Serve `MEDIA_ROOT` uploads at `MEDIA_URL` (`/media/`) directly from your web server (e.g. Nginx) in production. Django only serves `/media/` itself when `DEBUG=True`. Set `X-Content-Type-Options: nosniff` at the proxy as well (Django's `SecurityMiddleware` already sends it).
+3. Proxy `MEDIA_URL` (`/media/`) to Django in every environment, including production. Do not alias `MEDIA_ROOT` as a public static directory: uploaded files are authorized per request (login, post visibility, blocks, bans, and private-message participants). Set `X-Content-Type-Options: nosniff` at the proxy as well (Django's `SecurityMiddleware` already sends it).
 4. Run behind WSGI (`config.wsgi:application`) or ASGI (`config.asgi:application`). SQLite is suitable for small single-host deployments; for multi-process heavy concurrent writes consider PostgreSQL.
 
 ## Security Notes
@@ -210,6 +213,8 @@ Each message object is `{id, sender, receiver, message, images, read, read_at, e
 - CSRF protection is enabled; forms include `{% csrf_token %}` and JS JSON/multipart requests send `X-CSRFToken`.
 - A strict Content Security Policy is set on site pages (`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`); all site scripts and styles are external static files. Django's `/admin/` paths are excluded from this header because Django's built-in admin uses inline scripts.
 - Password hashing, session rotation on login, safe redirect host validation, and `X-Frame-Options: DENY` are enabled.
+- Uploaded images are re-encoded, stored under UUID filenames, and served only through the authorized `/media/` view.
+- Hidden or blocked posts and replies return 404 on edit, delete, and unpin, matching the rest of the visibility rules. Banned usernames 404 on inbox and relationship endpoints.
 
 ## Data Storage
 

@@ -73,6 +73,7 @@ class UploadAndPostTests(BaseTestCase):
         self.assertEqual(Message.objects.count(), 1)
         img_model = MessageImage.objects.get()
         self.assertTrue(img_model.image.name.endswith('.jpg'))
+        self.assertNotIn('holiday', img_model.image.name)
         with img_model.image.open('rb') as f:
             saved = Image.open(f)
             self.assertEqual(saved.format, 'JPEG')
@@ -96,9 +97,23 @@ class UploadAndPostTests(BaseTestCase):
             self.assertEqual(p.mode, 'RGBA')
             self.assertLessEqual(p.size[0], 1920)
         with imgs[1].image.open('rb') as f:
-            g = Image.open(f)
+            saved_gif = f.read()
+            g = Image.open(BytesIO(saved_gif))
             self.assertEqual(g.format, 'GIF')
             self.assertEqual(g.n_frames, 3)
+        self.assertNotEqual(saved_gif, gif_bytes)
+
+    def test_gif_polyglot_trailer_is_stripped_on_reencode(self):
+        payload = self.make_gif_bytes(frames=2) + b'<script>alert(1)</script>'
+        gif = self.upload('poly.gif', payload, 'image/gif')
+        self.client.post(self.post_url(), {'text': 'gif upload', 'images': gif, 'next': '/'})
+        img = MessageImage.objects.get()
+        with img.image.open('rb') as stored:
+            data = stored.read()
+        self.assertNotIn(b'<script>alert(1)</script>', data)
+        with Image.open(BytesIO(data)) as decoded:
+            self.assertEqual(decoded.format, 'GIF')
+            self.assertEqual(decoded.n_frames, 2)
 
     def test_atomic_rollback_cleans_db_rows_and_files_when_second_image_fails(self):
         original_save = MessageImage.save

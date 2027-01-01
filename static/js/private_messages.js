@@ -103,6 +103,12 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function sameOriginPath(url) {
+        if (typeof url !== 'string') return '';
+        if (url.charAt(0) !== '/' || url.charAt(1) === '/') return '';
+        return url;
+    }
+
     function formatTime(iso) {
         const date = iso ? new Date(iso) : new Date();
         if (Number.isNaN(date.getTime())) return '';
@@ -346,7 +352,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         const link = document.createElement('a');
         link.className = 'pm-shared-post';
-        link.href = shared.url || '#';
+        link.href = sameOriginPath(shared.url) || '#';
         const author = document.createElement('strong');
         author.textContent = shared.author || '';
         const text = document.createElement('span');
@@ -418,8 +424,10 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.className = 'pm-image-btn';
             btn.setAttribute('data-img-index', String(index));
             btn.setAttribute('aria-label', 'View image ' + (index + 1) + ' of ' + count);
+            const safeSrc = sameOriginPath(src);
+            if (!safeSrc) return;
             const img = document.createElement('img');
-            img.src = src;
+            img.src = safeSrc;
             img.alt = 'Private message image';
             img.loading = 'lazy';
             img.decoding = 'async';

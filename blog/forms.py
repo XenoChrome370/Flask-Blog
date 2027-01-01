@@ -251,11 +251,15 @@ class MessageForm(BaseMessageForm):
 
 
 class EditMessageForm(BaseMessageForm):
-    def __init__(self, *args, existing_image_count=0, **kwargs):
+    def __init__(self, *args, existing_image_count=0, allow_empty_text=False, **kwargs):
         self.existing_image_count = existing_image_count
+        self.allow_empty_text = allow_empty_text
         super().__init__(*args, **kwargs)
         self.fields['text'].widget.attrs.pop('placeholder', None)
         self.fields['text'].widget.attrs['rows'] = 8
+        if allow_empty_text:
+            self.fields['text'].required = False
+            self.fields['text'].widget.attrs.pop('required', None)
 
     def clean(self):
         cleaned = super().clean()

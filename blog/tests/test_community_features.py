@@ -276,3 +276,26 @@ class CommunityFeatureTests(BaseTestCase):
         self.assertNotContains(page, 'hidden original text')
         self.assertTrue(visible_messages_for(self.alice).filter(pk=quote.pk).exists())
         self.assertFalse(visible_messages_for(self.alice).filter(pk=original.pk).exists())
+
+    def test_empty_quote_posts_can_be_edited(self):
+        original = Message.objects.create(author=self.bob, text='quote source')
+        created = self.client.post(
+            reverse('quote_message', kwargs={'pk': original.pk}),
+            {'text': '', 'next': '/'},
+        )
+        self.assertEqual(created.status_code, 302)
+        quote = Message.objects.get(author=self.alice, is_quote=True, quoted_message=original)
+        self.assertEqual(quote.text, '')
+
+        edit_page = self.client.get(reverse('edit_message', kwargs={'pk': quote.pk}))
+        self.assertEqual(edit_page.status_code, 200)
+        self.assertNotIn('required', edit_page.context['form'].fields['text'].widget.attrs)
+
+        saved = self.client.post(
+            reverse('edit_message', kwargs={'pk': quote.pk}),
+            {'text': '', 'hidden_from': [self.carol.pk], 'next': '/'},
+        )
+        self.assertEqual(saved.status_code, 302)
+        quote.refresh_from_db()
+        self.assertEqual(quote.text, '')
+        self.assertTrue(quote.hidden_from.filter(pk=self.carol.pk).exists())

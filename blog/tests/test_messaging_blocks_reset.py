@@ -213,6 +213,61 @@ class MessagingBlocksAndResetTests(BaseTestCase):
         self.assertEqual(self.api_post_json({'receiver': 'bannedbob', 'message': 'hi'}).status_code, 404)
         self.assertEqual(self.client.get(f'/inbox/{self.bob.username}/').status_code, 200)
 
+    def test_banned_peers_are_hidden_from_inbox_unread_and_search(self):
+        PrivateMessage.objects.create(
+            sender=self.bob,
+            receiver=self.alice,
+            text='hidden after ban needleban',
+        )
+        own = PrivateMessage.objects.create(
+            sender=self.alice,
+            receiver=self.bob,
+            text='alice reply before ban',
+        )
+        self.assertEqual(unread_count_for(self.alice), 1)
+        self.assertContains(self.client.get('/inbox/'), 'data-username="bob"')
+
+        self.bob.banned = True
+        self.bob.save(update_fields=['banned'])
+        fresh_alice = User.objects.get(pk=self.alice.pk)
+        self.assertEqual(unread_count_for(fresh_alice), 0)
+        self.assertEqual(conversations_for(fresh_alice), [])
+
+        inbox = self.client.get('/inbox/')
+        self.assertNotContains(inbox, 'data-username="bob"')
+        self.assertNotContains(inbox, 'hidden after ban needleban')
+        self.assertEqual(inbox.context['unread_count'], 0)
+
+        search = self.client.get('/inbox/?q=needleban')
+        self.assertNotContains(search, 'hidden after ban needleban')
+        self.assertEqual(self.client.get('/inbox/bob/').status_code, 404)
+        self.assertEqual(self.client.get('/api/private-messages/?with=bob').status_code, 404)
+        self.assertEqual(
+            self.client.patch(
+                f'/api/private-messages/{own.pk}/',
+                data='{"message":"nope"}',
+                content_type='application/json',
+            ).status_code,
+            403,
+        )
+
+    def test_html_private_message_posts_are_rate_limited(self):
+        limits = dict(settings.RATE_LIMITS)
+        limits['pm'] = (2, 300)
+        with override_settings(RATE_LIMITS=limits):
+            for i in range(2):
+                response = self.client.post(
+                    f'/inbox/{self.bob.username}/',
+                    {'text': f'html pm {i}', 'receiver': self.bob.username},
+                )
+                self.assertEqual(response.status_code, 302)
+            limited = self.client.post(
+                f'/inbox/{self.bob.username}/',
+                {'text': 'html pm 3', 'receiver': self.bob.username},
+            )
+            self.assertEqual(limited.status_code, 429)
+        self.assertEqual(PrivateMessage.objects.filter(sender=self.alice, receiver=self.bob).count(), 2)
+
     def test_block_enforced_across_posts_follows_directory_and_private_messages(self):
         alice_post = Message.objects.create(author=self.alice, text='alice public update')
         bob_post = Message.objects.create(author=self.bob, text='bob public update')

@@ -1,5 +1,6 @@
 import json
 import logging
+import mimetypes
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -12,9 +13,10 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils._os import safe_join
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
@@ -46,10 +48,13 @@ from .helpers import (
     conversation_muted_ids,
     conversation_pinned_ids,
     conversations_for,
+    blocked_peer_ids,
+    community_user_or_none,
     feed_messages_for,
     is_blocked_between,
     is_muted,
     mark_thread_read,
+    media_access_for,
     normalize_newlines,
     notify,
     notify_post_mentions,
@@ -64,6 +69,7 @@ from .helpers import (
     sync_reply_tags_and_mentions,
     thread_queryset,
     visible_follow_users,
+    visible_like_count,
     visible_messages_for,
     visible_notifications_for,
     visible_replies_queryset,
@@ -206,6 +212,17 @@ def _prepare_posts(posts, user):
     return posts
 
 
+def _visible_follow_count_filter(viewer, relation):
+    filt = Q(**{
+        f'{relation}__is_active': True,
+        f'{relation}__banned': False,
+    })
+    blocked_ids = blocked_peer_ids(viewer)
+    if blocked_ids:
+        filt &= ~Q(**{f'{relation}__in': blocked_ids})
+    return filt
+
+
 def _profile_tab(request):
     tab = (request.GET.get('tab') or 'posts').strip().lower()
     return tab if tab in ('posts', 'likes') else 'posts'
@@ -267,7 +284,7 @@ def home(request):
     suggested_users = list(
         active_community_users(request.user)
         .exclude(pk__in=following_ids)
-        .annotate(follower_count=Count('follower_users', distinct=True))
+        .annotate(follower_count=Count('follower_users', filter=_visible_follow_count_filter(request.user, 'follower_users'), distinct=True))
         .order_by('-follower_count', 'username')[:3]
     )
     trending_tags = list(
@@ -424,9 +441,14 @@ def profile(request, username):
 @login_required
 def view_hashtag(request, tag):
     tag_lower = tag.lower()
+    reply_post_ids = (
+        visible_replies_queryset(request.user)
+        .filter(hashtags__name=tag_lower)
+        .values('message_id')
+    )
     posts_qs = (
         feed_messages_for(request.user)
-        .filter(hashtags__name=tag_lower)
+        .filter(Q(hashtags__name=tag_lower) | Q(pk__in=reply_post_ids))
         .order_by('-timestamp', '-id')
     )
     page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
@@ -446,6 +468,7 @@ def view_hashtag(request, tag):
 
 @login_required
 @require_http_methods(VIEW_METHODS)
+@ratelimit('login')
 def change_password(request):
     form = UserPasswordChangeForm(
         request.user,
@@ -514,6 +537,7 @@ def _handle_private_message_post(request, other=None):
 @login_required
 @ensure_csrf_cookie
 @require_http_methods(VIEW_METHODS)
+@ratelimit('pm')
 def private_messages_view(request):
     if request.method == 'POST':
         return _handle_private_message_post(request)
@@ -523,12 +547,15 @@ def private_messages_view(request):
 @login_required
 @ensure_csrf_cookie
 @require_http_methods(VIEW_METHODS)
+@ratelimit('pm')
 def conversation_view(request, username):
-    other = get_object_or_404(User, username=username)
-    if other.pk == request.user.pk:
+    if username == request.user.username:
         messages.error(request, 'You cannot send a message to yourself!')
         return redirect('private_messages')
-    if other.banned or not other.is_active or is_blocked_between(request.user, other):
+    other = community_user_or_none(username)
+    if other is None:
+        raise Http404('User not found')
+    if is_blocked_between(request.user, other):
         messages.error(request, 'This conversation is unavailable.')
         return redirect('private_messages')
     if request.method == 'POST':
@@ -810,12 +837,19 @@ def api_private_message_detail(request, pk):
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'unauthorized'}, status=401)
 
+    if is_rate_limited(request, 'pm'):
+        return JsonResponse(
+            {'error': 'Too many messages. Please try again later.'},
+            status=429,
+            headers={'Retry-After': str(settings.RATE_LIMITS['pm'][1])},
+        )
+
     pm = _visible_private_message(request.user, pk)
     if pm is None:
         return JsonResponse({'error': 'message not found'}, status=404)
 
     other = _conversation_peer(request.user, pm)
-    if is_blocked_between(request.user, other):
+    if other.banned or not other.is_active or is_blocked_between(request.user, other):
         return JsonResponse({'error': 'conversation unavailable'}, status=403)
 
     if request.method == 'DELETE':
@@ -932,7 +966,7 @@ def like_message(request, pk):
             if not is_ajax:
                 messages.success(request, 'Message liked!')
     if is_ajax:
-        return JsonResponse({'liked': liked, 'likes_count': msg.liked_by.count()})
+        return JsonResponse({'liked': liked, 'likes_count': visible_like_count(msg.liked_by, request.user)})
     return redirect_back(request)
 
 
@@ -1017,11 +1051,15 @@ def reply(request, pk):
 
 @login_required
 @require_POST
+@ratelimit('post')
 def delete_message(request, pk):
-    msg = get_object_or_404(Message, pk=pk)
-    if msg.author_id != request.user.id and not request.user.is_staff:
-        messages.error(request, 'You can only delete your own messages!')
-        return redirect_back(request)
+    if request.user.is_staff:
+        msg = get_object_or_404(Message, pk=pk)
+    else:
+        msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+        if msg.author_id != request.user.id:
+            messages.error(request, 'You can only delete your own messages!')
+            return redirect_back(request)
     with transaction.atomic():
         msg.delete()
         cleanup_unused_hashtags()
@@ -1031,9 +1069,10 @@ def delete_message(request, pk):
 
 @login_required
 @require_http_methods(VIEW_METHODS)
+@ratelimit('post')
 def edit_message(request, pk):
     msg = get_object_or_404(
-        Message.objects.select_related('author').prefetch_related('images'),
+        visible_messages_for(request.user).select_related('author').prefetch_related('images'),
         pk=pk,
     )
     if msg.author_id != request.user.id:
@@ -1062,6 +1101,7 @@ def edit_message(request, pk):
             user=request.user,
             initial=initial,
             existing_image_count=remaining_count,
+            allow_empty_text=msg.is_quote,
         )
         if form.is_valid():
             saved_files = []
@@ -1095,6 +1135,7 @@ def edit_message(request, pk):
             user=request.user,
             initial=initial,
             existing_image_count=msg.images.count(),
+            allow_empty_text=msg.is_quote,
         )
 
     return render(
@@ -1111,11 +1152,17 @@ def edit_message(request, pk):
 
 @login_required
 @require_POST
+@ratelimit('reply')
 def delete_reply(request, pk):
-    reply_obj = get_object_or_404(Reply.objects.select_related('author'), pk=pk)
-    if reply_obj.author_id != request.user.id and not request.user.is_staff:
-        messages.error(request, 'You can only delete your own replies!')
-        return redirect_back(request)
+    if request.user.is_staff:
+        reply_obj = get_object_or_404(Reply.objects.select_related('author'), pk=pk)
+    else:
+        reply_obj = _visible_reply(request.user, pk)
+        if reply_obj is None:
+            raise Http404('Reply not found')
+        if reply_obj.author_id != request.user.id:
+            messages.error(request, 'You can only delete your own replies!')
+            return redirect_back(request)
     reply_obj.delete()
     cleanup_unused_hashtags()
     messages.success(request, 'Reply deleted successfully!')
@@ -1124,18 +1171,18 @@ def delete_reply(request, pk):
 
 @login_required
 @require_http_methods(VIEW_METHODS)
+@ratelimit('reply')
 def edit_reply(request, pk):
-    reply_obj = get_object_or_404(
-        Reply.objects.select_related('author', 'message').prefetch_related('images'),
-        pk=pk,
+    reply_obj = _visible_reply(request.user, pk)
+    if reply_obj is None:
+        raise Http404('Reply not found')
+    reply_obj = (
+        Reply.objects.select_related('author', 'message').prefetch_related('images').get(pk=reply_obj.pk)
     )
     if reply_obj.author_id != request.user.id:
         messages.error(request, 'You can only edit your own replies!')
         return redirect_back(request)
     back_url = safe_back_url(request)
-    if not visible_messages_for(request.user).filter(pk=reply_obj.message_id).exists():
-        messages.error(request, 'That reply is unavailable.')
-        return redirect_back(request)
     existing_images = list(reply_obj.images.all())
     if request.method == 'POST':
         valid_image_ids = {img.pk for img in existing_images}
@@ -1203,6 +1250,7 @@ def edit_reply(request, pk):
 
 @login_required
 @require_http_methods(VIEW_METHODS)
+@ratelimit('post')
 def my_profile(request):
     user = request.user
     if request.method == 'POST':
@@ -1279,8 +1327,16 @@ def users_directory(request):
     user_list = (
         active_community_users(request.user)
         .annotate(
-            follower_count=Count('follower_users', distinct=True),
-            following_count=Count('following', distinct=True),
+            follower_count=Count(
+                'follower_users',
+                filter=_visible_follow_count_filter(request.user, 'follower_users'),
+                distinct=True,
+            ),
+            following_count=Count(
+                'following',
+                filter=_visible_follow_count_filter(request.user, 'following'),
+                distinct=True,
+            ),
         )
         .order_by('-follower_count', 'username')
     )
@@ -1307,8 +1363,10 @@ def follow_user(request, username):
     if request.user.username == username:
         messages.error(request, 'You cannot follow yourself!')
         return redirect_back(request, fallback='users_directory')
-    target = get_object_or_404(User, username=username)
-    if target.banned or not target.is_active or is_blocked_between(request.user, target):
+    target = community_user_or_none(username)
+    if target is None:
+        raise Http404('User not found')
+    if is_blocked_between(request.user, target):
         messages.error(request, 'You cannot follow this user.')
         return redirect_back(request, fallback='users_directory')
     request.user.following.add(target)
@@ -1325,7 +1383,9 @@ def follow_user(request, username):
 @require_POST
 @ratelimit('social')
 def unfollow_user(request, username):
-    target = get_object_or_404(User, username=username)
+    target = community_user_or_none(username)
+    if target is None:
+        raise Http404('User not found')
     request.user.following.remove(target)
     clear_notifications(
         recipient=target,
@@ -1343,7 +1403,9 @@ def block_user(request, username):
     if request.user.username == username:
         messages.error(request, 'You cannot block yourself!')
         return redirect_back(request, fallback='users_directory')
-    target = get_object_or_404(User.objects.filter(is_active=True), username=username)
+    target = community_user_or_none(username)
+    if target is None:
+        raise Http404('User not found')
     with transaction.atomic():
         Block.objects.get_or_create(blocker=request.user, blocked=target)
         request.user.following.remove(target)
@@ -1356,7 +1418,9 @@ def block_user(request, username):
 @require_POST
 @ratelimit('social')
 def unblock_user(request, username):
-    target = get_object_or_404(User, username=username)
+    target = community_user_or_none(username)
+    if target is None:
+        raise Http404('User not found')
     Block.objects.filter(blocker=request.user, blocked=target).delete()
     messages.success(request, f'You unblocked {username}.')
     return redirect_back(request, fallback='my_profile')
@@ -1467,6 +1531,7 @@ def report_user(request, username):
 
 @login_required
 @require_http_methods(VIEW_METHODS)
+@ratelimit('login')
 def delete_account(request):
     form = DeleteAccountForm(request.user, request.POST if request.method == 'POST' else None)
     if request.method == 'POST' and form.is_valid():
@@ -1480,6 +1545,32 @@ def delete_account(request):
 
 def page_not_found(request, exception):
     return render(request, '404.html', status=404)
+
+
+@login_required
+@require_http_methods(['GET', 'HEAD'])
+def serve_protected_media(request, path):
+    relative_name = (path or '').lstrip('/')
+    if not relative_name:
+        raise Http404('File not found')
+    try:
+        full_path = safe_join(str(settings.MEDIA_ROOT), relative_name)
+    except ValueError:
+        raise Http404('File not found')
+    allowed, cache_control = media_access_for(request.user, relative_name)
+    if not allowed:
+        raise Http404('File not found')
+    try:
+        handle = open(full_path, 'rb')
+    except OSError:
+        raise Http404('File not found')
+    content_type, encoding = mimetypes.guess_type(full_path)
+    response = FileResponse(handle, content_type=content_type or 'application/octet-stream')
+    if encoding:
+        response['Content-Encoding'] = encoding
+    response['Cache-Control'] = cache_control or 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 @require_http_methods(['GET', 'HEAD'])
@@ -1534,11 +1625,13 @@ def favicon_redirect(request):
 
 
 def _conversation_peer_or_redirect(request, username):
-    other = get_object_or_404(User, username=username)
-    if other.pk == request.user.pk:
+    if username == request.user.username:
         messages.error(request, 'You cannot use this action on yourself.')
         return None, redirect('private_messages')
-    if other.banned or not other.is_active or is_blocked_between(request.user, other):
+    other = community_user_or_none(username)
+    if other is None:
+        raise Http404('User not found')
+    if is_blocked_between(request.user, other):
         messages.error(request, 'This conversation is unavailable.')
         return None, redirect('private_messages')
     return other, None
@@ -1606,7 +1699,7 @@ def pin_message(request, pk):
 @require_POST
 @ratelimit('social')
 def unpin_message(request, pk):
-    msg = get_object_or_404(Message, pk=pk)
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
     if request.user.pinned_message_id == msg.pk:
         request.user.pinned_message = None
         request.user.save(update_fields=['pinned_message'])
@@ -1662,7 +1755,7 @@ def like_reply(request, pk):
                 reply=reply_obj,
             )
     if is_ajax:
-        return JsonResponse({'liked': liked, 'likes_count': reply_obj.liked_by.count()})
+        return JsonResponse({'liked': liked, 'likes_count': visible_like_count(reply_obj.liked_by, request.user)})
     return redirect_back(request)
 
 
@@ -1724,7 +1817,9 @@ def mute_user(request, username):
 @require_POST
 @ratelimit('social')
 def unmute_user(request, username):
-    target = get_object_or_404(User, username=username)
+    target = community_user_or_none(username)
+    if target is None:
+        raise Http404('User not found')
     Mute.objects.filter(muter=request.user, muted=target).delete()
     messages.success(request, f'You unmuted {username}.')
     return redirect_back(request, fallback='my_profile')

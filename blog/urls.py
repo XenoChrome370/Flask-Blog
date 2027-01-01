@@ -57,4 +57,5 @@ urlpatterns = [
     path('inbox/<str:username>/', views.conversation_view, name='conversation'),
     path('api/private-messages/', views.api_private_messages, name='api_private_messages'),
     path('api/private-messages/<int:pk>/', views.api_private_message_detail, name='api_private_message_detail'),
+    path('media/<path:path>', views.serve_protected_media, name='protected_media'),
 ]

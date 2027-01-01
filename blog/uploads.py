@@ -1,10 +1,9 @@
+import uuid
 from io import BytesIO
-from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
-from django.utils.text import get_valid_filename
 from PIL import Image, ImageOps
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
@@ -22,14 +21,62 @@ def allowed_file(filename):
     return filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
-def _safe_stem(filename):
-    stem = Path(filename or '').stem
-    cleaned = get_valid_filename(stem)[:60].strip('.')
-    return cleaned or 'image'
+def _stored_image_name(ext):
+    return f'{uuid.uuid4().hex}{ext}'
 
 
 def _size_limit_mb():
     return round(settings.MAX_IMAGE_FILE_SIZE / (1024 * 1024), 1)
+
+
+def _gif_frame_duration(image):
+    duration = image.info.get('duration', 100)
+    try:
+        duration = int(duration)
+    except (TypeError, ValueError):
+        duration = 100
+    return duration if duration > 0 else 100
+
+
+def _reencode_gif(uploaded, *, max_dimension):
+    uploaded.seek(0)
+    with Image.open(uploaded) as opened:
+        frame_count = getattr(opened, 'n_frames', 1)
+        loop = opened.info.get('loop', 0)
+        try:
+            loop = int(loop)
+        except (TypeError, ValueError):
+            loop = 0
+        frames = []
+        durations = []
+        for index in range(frame_count):
+            opened.seek(index)
+            durations.append(_gif_frame_duration(opened))
+            frame = opened.convert('RGBA')
+            frame.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+            frames.append(frame)
+
+    if not frames:
+        raise ValidationError('The uploaded file is not a valid image.')
+
+    paletted = [
+        frame.convert('P', palette=Image.Palette.ADAPTIVE, colors=255)
+        for frame in frames
+    ]
+    buffer = BytesIO()
+    save_kwargs = {
+        'format': 'GIF',
+        'save_all': frame_count > 1,
+        'loop': loop,
+        'duration': durations if frame_count > 1 else durations[0],
+        'disposal': 2,
+        'optimize': False,
+    }
+    if frame_count > 1:
+        paletted[0].save(buffer, append_images=paletted[1:], **save_kwargs)
+    else:
+        paletted[0].save(buffer, **save_kwargs)
+    return ContentFile(buffer.getvalue(), name=_stored_image_name('.gif'))
 
 
 def normalize_image(uploaded, *, max_dimension=None):
@@ -64,9 +111,7 @@ def normalize_image(uploaded, *, max_dimension=None):
                 probe.seek(frames - 1)
                 probe.load()
         if ext == 'gif':
-            uploaded.seek(0)
-            data = uploaded.read()
-            return ContentFile(data, name=f'{_safe_stem(original_name)}.gif')
+            return _reencode_gif(uploaded, max_dimension=max_dimension)
 
         uploaded.seek(0)
         with Image.open(uploaded) as opened:
@@ -86,7 +131,7 @@ def normalize_image(uploaded, *, max_dimension=None):
             img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
             buffer = BytesIO()
             img.save(buffer, format=out_format, **save_kwargs)
-        return ContentFile(buffer.getvalue(), name=f'{_safe_stem(original_name)}{out_ext}')
+        return ContentFile(buffer.getvalue(), name=_stored_image_name(out_ext))
     except ValidationError:
         raise
     except Image.DecompressionBombError:
