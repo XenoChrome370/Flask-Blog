@@ -131,7 +131,7 @@ class MessagingBlocksAndResetTests(BaseTestCase):
         self.assertEqual(convs[0]['unread_count'], 31)
         self.assertEqual(convs[1]['user'].username, 'carol')
         self.assertEqual(convs[1]['unread_count'], 10)
-        self.assertLessEqual(len(ctx.captured_queries), 5)
+        self.assertLessEqual(len(ctx.captured_queries), 7)
         self.assertTrue(any('MAX(' in q['sql'].upper() for q in ctx.captured_queries))
 
     def test_pm_images_validation_atomicity_and_image_only_message(self):

@@ -16,12 +16,25 @@
         return date.toLocaleString([], options);
     }
 
+    function formatRelativeTime(iso) {
+        var date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return null;
+        var delta = Math.round((Date.now() - date.getTime()) / 1000);
+        if (delta < 45) return 'just now';
+        if (delta < 3600) return Math.max(1, Math.round(delta / 60)) + 'm ago';
+        if (delta < 86400) return Math.max(1, Math.round(delta / 3600)) + 'h ago';
+        if (delta < 86400 * 7) return Math.max(1, Math.round(delta / 86400)) + 'd ago';
+        return formatLocalDateTime(iso);
+    }
+
     function localizeTimestamps(root) {
         root.querySelectorAll('time[data-localize]').forEach(function (el) {
             var iso = el.getAttribute('datetime');
             if (!iso) return;
             var formatted = formatLocalDateTime(iso);
-            if (formatted) el.textContent = formatted;
+            var relative = formatRelativeTime(iso);
+            if (relative) el.textContent = relative;
+            if (formatted) el.title = formatted;
         });
     }
 

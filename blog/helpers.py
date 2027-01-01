@@ -12,7 +12,18 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 
 from .constants import HASHTAG_PATTERN, MENTION_PATTERN
-from .models import Block, Hashtag, Message, Notification, PrivateMessage, Reply, User
+from .models import (
+    Block,
+    ConversationMute,
+    ConversationPin,
+    Hashtag,
+    Message,
+    Mute,
+    Notification,
+    PrivateMessage,
+    Reply,
+    User,
+)
 
 BAD_WORDS = [
     'arse', 'arsehead', 'arsehole', 'ass', 'asshole', 'bastard', 'bitch',
@@ -92,12 +103,27 @@ def cleanup_unused_hashtags():
     Hashtag.objects.filter(messages__isnull=True, replies__isnull=True).delete()
 
 
-def can_notify(recipient, actor, message=None):
+NOTIFY_PREF_FIELDS = {
+    Notification.KIND_LIKE: 'notify_likes',
+    Notification.KIND_REPLY_LIKE: 'notify_likes',
+    Notification.KIND_REPLY: 'notify_replies',
+    Notification.KIND_MENTION: 'notify_mentions',
+    Notification.KIND_FOLLOW: 'notify_follows',
+    Notification.KIND_QUOTE: 'notify_quotes',
+}
+
+
+def can_notify(recipient, actor, message=None, kind=None):
     if not recipient or not actor or recipient.pk == actor.pk:
         return False
     if recipient.banned or not recipient.is_active or actor.banned or not actor.is_active:
         return False
     if is_blocked_between(recipient, actor):
+        return False
+    if is_muted(recipient, actor):
+        return False
+    pref_field = NOTIFY_PREF_FIELDS.get(kind)
+    if pref_field and not getattr(recipient, pref_field, True):
         return False
     if message is not None:
         if message.author.banned or not message.author.is_active:
@@ -110,7 +136,7 @@ def can_notify(recipient, actor, message=None):
 
 
 def notify(*, recipient, actor, kind, message=None, reply=None):
-    if not can_notify(recipient, actor, message=message):
+    if not can_notify(recipient, actor, message=message, kind=kind):
         return None
     return Notification.objects.create(
         recipient=recipient,
@@ -135,6 +161,7 @@ def notify_post_mentions(message, previous_ids=None):
 def notify_reply_activity(reply, previous_mention_ids=None, notify_author=True):
     previous_mention_ids = set(previous_mention_ids or [])
     post = reply.message
+    notified_ids = set()
     if notify_author:
         notify(
             recipient=post.author,
@@ -143,6 +170,17 @@ def notify_reply_activity(reply, previous_mention_ids=None, notify_author=True):
             message=post,
             reply=reply,
         )
+        notified_ids.add(post.author_id)
+        parent = reply.parent
+        if parent is not None and parent.author_id not in notified_ids:
+            notify(
+                recipient=parent.author,
+                actor=reply.author,
+                kind=Notification.KIND_REPLY,
+                message=post,
+                reply=reply,
+            )
+            notified_ids.add(parent.author_id)
     for user in reply.mentions.exclude(pk__in=previous_mention_ids):
         notify(
             recipient=user,
@@ -187,16 +225,40 @@ def _iso_or_none(value):
     return value.isoformat() if value else None
 
 
-def serialize_private_message(pm):
+def serialize_shared_post(pm, viewer=None):
+    if pm.deleted or not pm.shared_message_id:
+        return None
+    shared = pm.shared_message
+    if shared is None:
+        return {'id': pm.shared_message_id, 'available': False}
+    visible = True
+    if viewer is not None:
+        visible = visible_messages_for(viewer).filter(pk=shared.pk).exists()
+    elif shared.author.banned or not shared.author.is_active:
+        visible = False
+    if not visible:
+        return {'id': shared.pk, 'available': False}
+    return {
+        'id': shared.pk,
+        'available': True,
+        'author': shared.author.username,
+        'text': shared.text,
+        'url': reverse('post_detail', kwargs={'pk': shared.pk}),
+    }
+
+
+def serialize_private_message(pm, viewer=None):
     deleted = bool(pm.deleted)
     if deleted:
         message = ''
         images = []
         edited_at = None
+        shared_post = None
     else:
         message = pm.text
         images = [image.image.url for image in pm.images.all()]
         edited_at = _iso_or_none(pm.edited_at)
+        shared_post = serialize_shared_post(pm, viewer=viewer)
     return {
         'id': pm.id,
         'sender': pm.sender.username,
@@ -208,6 +270,7 @@ def serialize_private_message(pm):
         'edited_at': edited_at,
         'deleted': deleted,
         'created_at': pm.created_at.isoformat(),
+        'shared_post': shared_post,
     }
 
 
@@ -226,8 +289,57 @@ def is_blocked_between(user_a, user_b):
     return user_b.pk in blocked_peer_ids(user_a)
 
 
+def muted_peer_ids(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return set()
+    return set(Mute.objects.filter(muter=user).values_list('muted_id', flat=True))
+
+
+def is_muted(muter, muted):
+    if not muter or not muted or not getattr(muter, 'is_authenticated', False):
+        return False
+    return muted.pk in muted_peer_ids(muter)
+
+
+def conversation_muted_ids(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return set()
+    return set(ConversationMute.objects.filter(user=user).values_list('other_id', flat=True))
+
+
+def conversation_pinned_ids(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return set()
+    return set(ConversationPin.objects.filter(user=user).values_list('other_id', flat=True))
+
+
+def _annotate_reply_state(queryset, user):
+    likes_through = Reply._meta.get_field('liked_by').remote_field.through
+    likes_subquery = Subquery(
+        likes_through.objects.filter(reply_id=OuterRef('pk'))
+        .values('reply_id')
+        .annotate(cnt=Count('pk'))
+        .values('cnt')[:1],
+        output_field=IntegerField(),
+    )
+    queryset = queryset.annotate(
+        likes_count=Coalesce(likes_subquery, 0, output_field=IntegerField()),
+    )
+    if user and getattr(user, 'is_authenticated', False):
+        queryset = queryset.annotate(
+            is_liked=Exists(
+                likes_through.objects.filter(reply_id=OuterRef('pk'), user_id=user.pk)
+            ),
+        )
+    else:
+        queryset = queryset.annotate(is_liked=Value(False))
+    return queryset
+
+
 def visible_replies_queryset(user):
-    queryset = Reply.objects.select_related('author').filter(
+    queryset = Reply.objects.select_related('author', 'parent', 'parent__author').prefetch_related(
+        'images',
+    ).filter(
         author__is_active=True,
         author__banned=False,
     )
@@ -235,12 +347,17 @@ def visible_replies_queryset(user):
         blocked_ids = blocked_peer_ids(user)
         if blocked_ids:
             queryset = queryset.exclude(author_id__in=blocked_ids)
-    return queryset
+    return _annotate_reply_state(queryset, user)
 
 
 def _base_message_queryset(user=None):
-    return Message.objects.select_related('author').prefetch_related(
+    return Message.objects.select_related(
+        'author',
+        'quoted_message',
+        'quoted_message__author',
+    ).prefetch_related(
         'images',
+        'quoted_message__images',
         Prefetch('replies', queryset=visible_replies_queryset(user)),
     )
 
@@ -280,18 +397,81 @@ def _annotate_message_state(queryset, user):
     return queryset
 
 
-def visible_messages_for(user):
+def visible_messages_for(user, *, hide_muted=False):
     queryset = _base_message_queryset(user).filter(author__is_active=True, author__banned=False)
     if user and user.is_authenticated:
         queryset = queryset.exclude(hidden_from=user)
         blocked_ids = blocked_peer_ids(user)
         if blocked_ids:
             queryset = queryset.exclude(author_id__in=blocked_ids)
+        if hide_muted:
+            muted_ids = muted_peer_ids(user)
+            if muted_ids:
+                queryset = queryset.exclude(author_id__in=muted_ids)
     return _annotate_message_state(queryset, user)
 
 
+def feed_messages_for(user):
+    return visible_messages_for(user, hide_muted=True)
+
+
+def attach_reply_threads(messages):
+    for post in messages:
+        replies = list(post.replies.all())
+        visible_ids = {reply.pk for reply in replies}
+        children_map = {}
+        top = []
+        for reply in replies:
+            if reply.parent_id and reply.parent_id in visible_ids:
+                children_map.setdefault(reply.parent_id, []).append(reply)
+            else:
+                top.append(reply)
+        for reply in top:
+            reply.child_replies = children_map.get(reply.pk, [])
+        post.thread_replies = top
+        post.visible_reply_count = len(replies)
+    return messages
+
+
+def attach_quoted_embeds(messages, user):
+    posts = list(messages)
+    quoted_ids = [
+        post.quoted_message_id
+        for post in posts
+        if post.is_quote and post.quoted_message_id
+    ]
+    visible = {}
+    if quoted_ids:
+        visible = {
+            item.pk: item
+            for item in visible_messages_for(user).filter(pk__in=quoted_ids)
+        }
+    for post in posts:
+        if post.is_quote:
+            post.quoted_embed = visible.get(post.quoted_message_id)
+        else:
+            post.quoted_embed = None
+        post.is_pinned = bool(
+            user
+            and getattr(user, 'is_authenticated', False)
+            and user.pinned_message_id == post.pk
+        )
+    return posts
+
+
+def quote_target_for(message):
+    if message.is_quote and message.quoted_message_id:
+        return message.quoted_message
+    return message
+
+
 def private_message_queryset():
-    return PrivateMessage.objects.select_related('sender', 'receiver').prefetch_related('images')
+    return PrivateMessage.objects.select_related(
+        'sender',
+        'receiver',
+        'shared_message',
+        'shared_message__author',
+    ).prefetch_related('images')
 
 
 def unread_count_for(user):
@@ -301,6 +481,9 @@ def unread_count_for(user):
     blocked_ids = blocked_peer_ids(user)
     if blocked_ids:
         queryset = queryset.exclude(sender_id__in=blocked_ids)
+    muted_chat_ids = conversation_muted_ids(user)
+    if muted_chat_ids:
+        queryset = queryset.exclude(sender_id__in=muted_chat_ids)
     return queryset.count()
 
 
@@ -318,6 +501,9 @@ def visible_notifications_for(user):
     blocked_ids = blocked_peer_ids(user)
     if blocked_ids:
         queryset = queryset.exclude(actor_id__in=blocked_ids)
+    muted_ids = muted_peer_ids(user)
+    if muted_ids:
+        queryset = queryset.exclude(actor_id__in=muted_ids)
     visible_ids = visible_messages_for(user).values('pk')
     queryset = queryset.filter(Q(message__isnull=True) | Q(message_id__in=visible_ids))
     queryset = queryset.filter(
@@ -371,6 +557,8 @@ def conversations_for(user):
     outgoing = base.filter(sender=user).values('receiver_id').annotate(
         last_id=Max('id'),
     )
+    pinned_ids = conversation_pinned_ids(user)
+    muted_chat_ids = conversation_muted_ids(user)
 
     summary = {}
     for row in incoming:
@@ -404,9 +592,30 @@ def conversations_for(user):
             'last_message': pm,
             'unread_count': entry['unread_count'],
             'sort_id': entry['last_id'],
+            'pinned': other.id in pinned_ids,
+            'muted': other.id in muted_chat_ids,
         })
-    result.sort(key=lambda item: item['sort_id'], reverse=True)
+    result.sort(key=lambda item: (not item['pinned'], -item['sort_id']))
     return result
+
+
+def search_private_messages(user, term, limit=50):
+    term = (term or '').strip()
+    if not term:
+        return []
+    queryset = (
+        visible_private_messages(user)
+        .filter(deleted=False, text__icontains=term)
+        .order_by('-id')[:limit]
+    )
+    results = []
+    for pm in queryset:
+        other = pm.receiver if pm.sender_id == user.pk else pm.sender
+        results.append({
+            'message': pm,
+            'other': other,
+        })
+    return results
 
 
 def mark_thread_read(user, other):

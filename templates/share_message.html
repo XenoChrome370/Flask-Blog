@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Share post | Message Board{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="page-head-main">
+        <p class="eyebrow">Share</p>
+        <h1>Share to a message</h1>
+        <p class="page-subtitle">Send this post to someone who can already see it.</p>
+    </div>
+    <div class="toolbar">
+        <a href="{{ back_url }}" class="btn btn-ghost">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
+        </a>
+    </div>
+</div>
+
+<section class="panel card">
+    <p class="share-preview">{{ msg.author.username }}: {{ msg.text|default:"Photo post"|truncatechars:160 }}</p>
+    {% include 'includes/non_field_errors.html' with form=form %}
+    <form method="POST" action="{% url 'share_message' pk=msg.pk %}" class="form-stack">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ back_url }}">
+        <div class="field">
+            <label for="share-receiver">Send to</label>
+            <select name="receiver" id="share-receiver" required>
+                <option value="">Choose a person</option>
+                {% for user in community_users %}
+                    <option value="{{ user.username }}" {% if form.receiver.value == user.username %}selected{% endif %}>{{ user.username }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% include 'includes/field.html' with field=form.text %}
+        <button type="submit" class="btn btn-primary">Share post</button>
+    </form>
+</section>
+{% endblock %}

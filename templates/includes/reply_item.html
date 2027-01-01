@@ -1,0 +1,56 @@
+{% load blog_extras %}
+<div class="reply{% if nested %} reply-nested{% endif %}" id="reply-{{ reply.pk }}">
+    <div class="reply-head">
+        <a href="{% url 'profile' username=reply.author.username %}" class="reply-author"><strong>{{ reply.author.username }}</strong></a>
+        {% if nested and reply.parent %}
+            <span class="reply-to">replying to {{ reply.parent.author.username }}</span>
+        {% endif %}
+        <time class="reply-time" datetime="{{ reply.created_at|date:'c' }}" data-localize>{{ reply.created_at|date:"H:i" }}</time>
+    </div>
+    {% if reply.text %}
+        <div class="reply-text">{{ reply.text|post_text }}</div>
+    {% endif %}
+    {% with images=reply.images.all %}
+        {% if images %}
+            <div class="reply-images message-image">
+                {% for img in images %}
+                    <a href="{{ img.image.url }}" target="_blank" rel="noopener noreferrer" class="post-image-link" data-lightbox>
+                        <img src="{{ img.image.url }}" alt="Image attached to reply by {{ reply.author.username }}" loading="lazy" decoding="async">
+                    </a>
+                {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+    <div class="reply-actions">
+        {% if request.user.is_authenticated %}
+            <form action="{% url 'like_reply' pk=reply.pk %}" method="post" data-ajax-action="like">
+                {% csrf_token %}
+                {% include 'next_field.html' %}
+                <button type="submit" class="reply-like-btn {% if reply.is_liked %}liked{% endif %}" aria-pressed="{% if reply.is_liked %}true{% else %}false{% endif %}" aria-label="Like reply">
+                    <i class="{% if reply.is_liked %}fas{% else %}far{% endif %} fa-heart" aria-hidden="true"></i>
+                    <span class="like-count">{{ reply.likes_count|default:0 }}</span>
+                </button>
+            </form>
+            {% if not nested %}
+                <button type="button" class="link-button" data-reply-to="{{ reply.pk }}" data-reply-author="{{ reply.author.username }}" data-reply-form="reply-form-{{ reply.message_id }}">
+                    Reply
+                </button>
+            {% endif %}
+        {% endif %}
+        {% if reply.author_id == request.user.id %}
+            <a href="{% url 'edit_reply' pk=reply.pk %}?next={{ request.get_full_path|urlencode }}">
+                <i class="fas fa-pen" aria-hidden="true"></i> Edit
+            </a>
+            <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" data-confirm="Delete this reply?">
+                {% csrf_token %}
+                {% include 'next_field.html' %}
+                <button type="submit" class="link-button">
+                    <i class="fas fa-trash" aria-hidden="true"></i> Delete
+                </button>
+            </form>
+        {% elif request.user.is_authenticated %}
+            {% url 'report_reply' pk=reply.pk as report_reply_url %}
+            {% include 'includes/report_form.html' with action_url=report_reply_url field_prefix='report-reply' object_id=reply.pk summary_label='Report reply' %}
+        {% endif %}
+    </div>
+</div>

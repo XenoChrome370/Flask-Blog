@@ -7,7 +7,7 @@
     <div class="page-head-main">
         <p class="eyebrow">Activity</p>
         <h1>Notifications</h1>
-        <p class="page-subtitle">Mentions, replies, likes, and new followers.</p>
+        <p class="page-subtitle">Mentions, replies, likes, quotes, and new followers.</p>
     </div>
 </div>
 
@@ -23,6 +23,10 @@
                     <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> liked your post.</p>
                 {% elif item.kind == 'follow' %}
                     <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> started following you.</p>
+                {% elif item.kind == 'quote' %}
+                    <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> quoted your post.</p>
+                {% elif item.kind == 'reply_like' %}
+                    <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> liked your reply.</p>
                 {% endif %}
                 {% if item.message %}
                     <p class="notification-preview">{{ item.message.text|truncatechars:140 }}</p>
@@ -37,7 +41,7 @@
         <div class="empty-state">
             {% include 'includes/empty_mark.html' %}
             <h3>No notifications yet</h3>
-            <p>When someone mentions, replies, likes, or follows you, it will show up here.</p>
+            <p>When someone mentions, replies, likes, quotes, or follows you, it will show up here.</p>
         </div>
     {% endfor %}
 </section>

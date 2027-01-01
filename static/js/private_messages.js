@@ -331,8 +331,29 @@ document.addEventListener('DOMContentLoaded', function () {
     function previewText(pm) {
         if (pm.deleted) return 'Message deleted';
         if (pm.message) return pm.message;
+        if (pm.shared_post) return 'Shared a post';
         if (pm.images && pm.images.length) return 'Photo';
         return '';
+    }
+
+    function buildSharedPost(shared) {
+        if (!shared) return null;
+        if (!shared.available) {
+            const unavailable = document.createElement('div');
+            unavailable.className = 'pm-shared-post pm-shared-unavailable';
+            unavailable.textContent = 'Post unavailable';
+            return unavailable;
+        }
+        const link = document.createElement('a');
+        link.className = 'pm-shared-post';
+        link.href = shared.url || '#';
+        const author = document.createElement('strong');
+        author.textContent = shared.author || '';
+        const text = document.createElement('span');
+        text.textContent = shared.text || 'Photo post';
+        link.appendChild(author);
+        link.appendChild(text);
+        return link;
     }
 
     function getConversationRow() {
@@ -448,6 +469,9 @@ document.addEventListener('DOMContentLoaded', function () {
             body.innerHTML = escapeHtml(pm.message).replace(/\n/g, '<br>');
             box.appendChild(body);
         }
+
+        const sharedCard = buildSharedPost(pm.shared_post);
+        if (sharedCard) box.appendChild(sharedCard);
 
         if (pm.images && pm.images.length) {
             box.appendChild(buildImageGallery(pm.images));
@@ -1814,6 +1838,13 @@ document.addEventListener('DOMContentLoaded', function () {
     enhanceExistingBoxes();
     localizeExistingTimes();
     syncDaySeparators();
-    scrollToLatest();
+    const aroundId = parseInt(thread.getAttribute('data-around-id') || '', 10);
+    if (!Number.isNaN(aroundId) && aroundId > 0) {
+        const targetBox = findBoxById(aroundId);
+        if (targetBox) scrollAndHighlight(targetBox);
+        else scrollToLatest();
+    } else {
+        scrollToLatest();
+    }
     schedulePoll(800);
 });

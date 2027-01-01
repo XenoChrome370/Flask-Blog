@@ -213,6 +213,7 @@ class BaseMessageForm(forms.Form):
     text = forms.CharField(
         max_length=MESSAGE_MAX_LENGTH,
         strip=False,
+        required=False,
         error_messages={'required': 'Message cannot be empty!'},
         widget=forms.Textarea(attrs={
             'placeholder': "What's on your mind?",
@@ -235,7 +236,11 @@ class BaseMessageForm(forms.Form):
 
     def clean_text(self):
         text = normalize_newlines(self.cleaned_data.get('text', '')).strip()
-        error = message_validation_error(text, empty_label='Message')
+        error = message_validation_error(
+            text,
+            allow_empty=getattr(self, 'allow_empty_text', False),
+            empty_label='Message',
+        )
         if error:
             raise forms.ValidationError(error)
         return text
@@ -265,22 +270,36 @@ class BaseReplyForm(forms.Form):
     text = forms.CharField(
         max_length=REPLY_MAX_LENGTH,
         strip=False,
+        required=False,
         error_messages={'required': 'Reply cannot be empty!'},
         widget=forms.Textarea(attrs={
             'rows': 2,
             'placeholder': 'Write a reply...',
-            'required': True,
             'maxlength': REPLY_MAX_LENGTH,
             'class': 'reply-input',
         }),
     )
+    images = MultipleImageField(
+        label='Images',
+        max_images_setting='MAX_IMAGES_PER_REPLY',
+    )
+    parent_id = forms.IntegerField(required=False, widget=forms.HiddenInput())
 
     def clean_text(self):
         text = normalize_newlines(self.cleaned_data.get('text', '')).strip()
-        error = message_validation_error(text, empty_label='Reply')
+        error = message_validation_error(text, allow_empty=True, empty_label='Reply')
         if error:
             raise forms.ValidationError(error)
         return text
+
+    def clean(self):
+        cleaned = super().clean()
+        text = cleaned.get('text') or ''
+        images = cleaned.get('images') or []
+        existing = getattr(self, 'existing_image_count', 0)
+        if not text and not images and not existing and 'text' not in self.errors and 'images' not in self.errors:
+            self.add_error('text', 'Reply cannot be empty!')
+        return cleaned
 
 
 class ReplyForm(BaseReplyForm):
@@ -288,10 +307,91 @@ class ReplyForm(BaseReplyForm):
 
 
 class EditReplyForm(BaseReplyForm):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, existing_image_count=0, **kwargs):
+        self.existing_image_count = existing_image_count
         super().__init__(*args, **kwargs)
         self.fields['text'].widget.attrs.pop('placeholder', None)
         self.fields['text'].widget.attrs['rows'] = 6
+        self.fields.pop('parent_id', None)
+
+    def clean(self):
+        cleaned = super().clean()
+        new_images = cleaned.get('images') or []
+        max_images = settings.MAX_IMAGES_PER_REPLY
+        if self.existing_image_count + len(new_images) > max_images:
+            raise ValidationError(f'A reply can have up to {max_images} images in total.')
+        return cleaned
+
+
+class QuoteForm(BaseMessageForm):
+    allow_empty_text = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['text'].required = False
+        self.fields['text'].widget.attrs.pop('required', None)
+        self.fields['text'].widget.attrs['placeholder'] = 'Add a comment (optional)'
+
+
+class SharePostForm(forms.Form):
+    receiver = forms.CharField()
+    text = forms.CharField(
+        required=False,
+        max_length=PRIVATE_MESSAGE_MAX_LENGTH,
+        widget=forms.Textarea(attrs={
+            'rows': 2,
+            'placeholder': 'Add a note (optional)',
+            'maxlength': PRIVATE_MESSAGE_MAX_LENGTH,
+        }),
+    )
+
+    def __init__(self, *args, user=None, post=None, **kwargs):
+        self.user = user
+        self.post = post
+        super().__init__(*args, **kwargs)
+
+    def clean_receiver(self):
+        username = (self.cleaned_data.get('receiver') or '').strip()
+        if not username:
+            raise forms.ValidationError('User not found.')
+        if self.user and username == self.user.username:
+            raise forms.ValidationError('You cannot send a message to yourself!')
+        receiver = User.objects.filter(
+            username=username,
+            is_active=True,
+            banned=False,
+        ).first()
+        if receiver is None:
+            raise forms.ValidationError('User not found.')
+        if self.user and is_blocked_between(self.user, receiver):
+            raise forms.ValidationError('You cannot message this user.')
+        if self.post is not None:
+            from .helpers import visible_messages_for
+            if not visible_messages_for(receiver).filter(pk=self.post.pk).exists():
+                raise forms.ValidationError('That user cannot see this post.')
+        return receiver
+
+    def clean_text(self):
+        return normalize_newlines(self.cleaned_data.get('text', '')).strip()
+
+
+class NotificationPreferenceForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = (
+            'notify_likes',
+            'notify_replies',
+            'notify_mentions',
+            'notify_follows',
+            'notify_quotes',
+        )
+        labels = {
+            'notify_likes': 'Likes',
+            'notify_replies': 'Replies',
+            'notify_mentions': 'Mentions',
+            'notify_follows': 'New followers',
+            'notify_quotes': 'Quotes',
+        }
 
 
 class PrivateMessageForm(forms.Form):

@@ -1,20 +1,21 @@
 # Message Board
 
-A Django social community application with user accounts, posts, image attachments, replies, likes, favorites, exact hashtags and mentions, a following feed, profiles, user blocking, activity notifications, content reports, private messaging, and password reset by email. Migrated from an earlier Flask prototype to Django 5.2.
+A Django social community application with user accounts, posts, image attachments, replies, likes, favorites, quotes, exact hashtags and mentions, a following feed, profiles, user blocking and muting, activity notifications, content reports, private messaging, and password reset by email. Migrated from an earlier Flask prototype to Django 5.2.
 
 ## Features
 
 - **Accounts & sessions:** signup, login, POST-only logout, 7-day sessions (saved only when modified, not on every request), password change, password reset by email with single-use expiring links, unique emails when an address is set, and self-serve account deletion with password confirmation.
 - **Ban moderation:** ban/unban from Django admin. Banned users are logged out on their next request, cannot log in, and their accounts and posts are hidden from feeds, profiles, hashtags, directory, mentions, and chats. Ban status is only revealed after a correct password is supplied.
-- **Posts & visibility:** text posts with up to 5 images, per-post `hidden_from` visibility, and `@username` mentions. `hidden_from` and block rules are enforced on Home, profiles, hashtag pages, favorites, post permalinks, search, and like/favorite/reply endpoints (hidden post IDs return 404).
-- **Feeds:** **All posts** and **Following** tabs, server-side search across visible posts, and paginated lists everywhere (Home, profile, hashtag, favorites, directory).
-- **Interactions:** like/unlike, save/favorite, replies, and owner editing/deleting. Post editing supports text, `hidden_from`, adding new images, and removing existing images. Invalid profile and edit forms re-render with your input intact and inline errors linked via `aria-describedby`.
+- **Posts & visibility:** text posts with up to 5 images, optional quote of another visible post, per-post `hidden_from` visibility, and `@username` mentions. `hidden_from` and block rules are enforced on Home, profiles, hashtag pages, favorites, post permalinks, search, quotes, shares, and like/favorite/reply endpoints (hidden post IDs return 404). Quote posts may omit a comment; if the original is later hidden, deleted, or blocked, viewers see “Post unavailable”.
+- **Feeds:** **All posts** and **Following** tabs, server-side search across visible posts, and paginated lists everywhere (Home, profile, hashtag, favorites, directory). Composer text is saved as a browser draft until you post. Timestamps show relative time such as `2h ago`.
+- **Interactions:** like/unlike, save/favorite, replies, quotes, share-to-DM, and owner editing/deleting. Replies can include up to 3 images, likes, and one level of nested replies. Post editing supports text, `hidden_from`, adding new images, and removing existing images. Invalid profile and edit forms re-render with your input intact and inline errors linked via `aria-describedby`.
 - **Hashtags & mentions:** normalized `Hashtag` tags (`#art` never matches `#artist`, case-insensitive URLs) on posts and replies, exact `@username` mention links, and a recent-mentions list on your own profile with links to post permalinks.
-- **Notifications:** in-app alerts for mentions, replies, likes, and follows, with an unread badge and a `/notifications/` page. Self-actions, blocks, bans, and posts hidden from you do not create visible notifications.
+- **Notifications:** in-app alerts for mentions, replies, likes, reply likes, quotes, and follows, with an unread badge and a `/notifications/` page. Self-actions, blocks, mutes, bans, disabled notification kinds, and posts hidden from you do not create visible notifications. Per-kind toggles live on **My Profile**.
 - **Reports:** members can report a post, reply, or profile. Reports stay private to staff and can be resolved, dismissed, or used to ban the reported user from Django admin.
-- **Profiles & follow graph:** editable bio, optional email, and profile picture; follow/unfollow with follower/following counts; Following tab shows posts from people you follow plus your own posts.
+- **Profiles & follow graph:** editable bio, optional email, and profile picture; follow/unfollow with follower/following counts; Following tab shows posts from people you follow plus your own posts. Profiles have **Posts** and **Likes** tabs, and you can pin one of your own posts to the top of Posts. Like counts open a list of visible likers.
 - **Blocks:** blocking removes follow relationships in both directions, prevents follows and private messages, and hides posts between the two accounts. Manage or unblock accounts from **My Profile → Blocked users** or a user's profile.
-- **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` / `around_id` cursors, in-thread search (`q`), read receipts (`receipt_ids` / `read_at`), and edit/delete of your own messages (soft-deleted records stay in the thread). Also: `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps.
+- **Mutes:** muting hides that person's posts from Home, Following, hashtag pages, search, and favorites, and hides their notifications. Profiles, follows, and private messages stay available. Manage mutes from a profile or **My Profile → Muted users**.
+- **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` / `around_id` cursors, in-thread search (`q`), inbox-wide message search, conversation pin/mute, shared-post cards, read receipts (`receipt_ids` / `read_at`), and edit/delete of your own messages (soft-deleted records stay in the thread). Also: `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps. Muting a conversation keeps the thread in the inbox and leaves it out of the nav unread badge.
 - **Admin:** Django admin for users, posts, replies, hashtags, blocks, private messages, notifications, and reports, using searchable `autocomplete_fields` instead of full-table dropdowns.
 - **Self-contained frontend:** Inter and Space Grotesk variable fonts and Font Awesome Free are served locally (no Google Fonts or CDN requests, includes license files).
 
@@ -82,8 +83,8 @@ python manage.py test                    # Automated test suite (isolated test D
 Configured in `config/settings.py`:
 
 - **Formats:** PNG, JPEG, and GIF (extension *and* Pillow-decoded format must match; spoofed extensions and non-images are rejected before any database row is created).
-- **Limits:** 5 MB per image (`MAX_IMAGE_FILE_SIZE`), 5 images per post (`MAX_IMAGES_PER_POST`) and per private message (`MAX_IMAGES_PER_PM`), 40 MP source pixel cap (`MAX_IMAGE_PIXELS`), max 300 GIF frames (`MAX_GIF_FRAMES`).
-- **Text lengths:** posts 5,000 characters, private messages 5,000, replies 1,000, bio 500.
+- **Limits:** 5 MB per image (`MAX_IMAGE_FILE_SIZE`), 5 images per post (`MAX_IMAGES_PER_POST`) and per private message (`MAX_IMAGES_PER_PM`), 3 images per reply (`MAX_IMAGES_PER_REPLY`), 40 MP source pixel cap (`MAX_IMAGE_PIXELS`), max 300 GIF frames (`MAX_GIF_FRAMES`).
+- **Text lengths:** posts 5,000 characters, private messages 5,000, replies 1,000, bio 500. Quote posts may have empty text; replies need text or at least one image.
 - **Normalization:** JPEG and PNG images are re-encoded via Pillow — orientation EXIF is applied, other EXIF metadata (including GPS location) is stripped, and images are downscaled to fit `MAX_IMAGE_DIMENSION` (1920 px; avatars `AVATAR_MAX_DIMENSION` = 512 px). JPEGs save as quality-85 progressive JPEG; images with transparency save as PNG. Animated GIFs are verified and preserved as GIF.
 - **Atomicity & cleanup:** all image validation/normalization happens before any database write. Database creation runs inside `transaction.atomic()` and uploaded storage files are tracked and deleted immediately if creation fails. Deleting rows or replacing profile pictures deletes stored files via `transaction.on_commit`, so a rolled-back transaction never deletes a file still referenced by the database.
 
@@ -138,21 +139,27 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 - `/` — Home feed (`?feed=all` or `?feed=following`, `?q=` search, `?page=` pagination; requires login)
 - `/messages/new/` — Create a post (`POST` only; `/` composer posts here)
 - `/messages/<id>/` — Single post permalink with replies (requires login and visibility)
-- `/messages/<id>/like/` `/favorite/` `/unfavorite/` `/reply/` — `POST` interaction endpoints
+- `/messages/<id>/like/` `/favorite/` `/unfavorite/` `/reply/` `/pin/` `/unpin/` — `POST` interaction endpoints
+- `/messages/<id>/likes/` — People who liked a visible post
+- `/messages/<id>/quote/` `/share/` — Quote a post (GET/POST) or share it to a private message (GET/POST)
 - `/messages/<id>/edit/` `/delete/` `/report/` — Edit (GET/POST), delete (`POST`), or report (`POST`) a post
-- `/replies/<id>/edit/` `/delete/` `/report/` — Edit, delete, or report a reply
+- `/replies/<id>/like/` `/edit/` `/delete/` `/report/` — Like (`POST`), edit, delete, or report a reply
 - `/favorites/` — Saved posts (requires login)
 - `/hashtags/<tag>/` — Exact hashtag feed (requires login, case-insensitive tag name)
 - `/users/` — Users directory (`?q=` search by username or bio; requires login, paginated)
 - `/users/<username>/` — Profile, posts, follow/message/block/report controls (requires login)
-- `/users/<username>/follow/` `/unfollow/` `/block/` `/unblock/` `/report/` — `POST` relationship and report endpoints
+- `/users/<username>/follow/` `/unfollow/` `/block/` `/unblock/` `/mute/` `/unmute/` `/report/` — `POST` relationship and report endpoints
+- `/users/<username>/?tab=likes` — Liked posts visible to the current viewer
 - `/notifications/` — Activity notifications (requires login; visiting marks visible items read)
-- `/profile/` — Edit current user's profile, post composer, posts, and blocked-users list
+- `/profile/` — Edit current user's profile, post composer, posts, likes, notification preferences, blocked-users list, and muted-users list
+- `/profile/notifications/` — Save notification kind toggles (`POST`)
 - `/profile/delete/` — Delete the current account after confirming the password
 - `/login/`, `/signup/`, `/logout/` (`POST`), `/about/` — Auth and about pages
 - `/password/change/` — Change password
 - `/password-reset/`, `/password-reset/done/`, `/password-reset/<uidb64>/<token>/`, `/password-reset/complete/` — Password reset flow
-- `/inbox/`, `/inbox/<username>/` — Private message inbox and conversation thread
+- `/inbox/`, `/inbox/?q=` — Private message inbox and inbox-wide message search
+- `/inbox/<username>/`, `/inbox/<username>/?around_id=` — Conversation thread, optionally jumped to a search hit
+- `/inbox/<username>/pin/` `/unpin/` `/mute/` `/unmute/` — `POST` conversation pin and mute toggles
 - `/api/private-messages/` — JSON private message API (see below)
 - `/api/private-messages/<id>/` — `PATCH` edit or `DELETE` soft-delete one of your own private messages
 - `/admin/` — Django admin
@@ -162,7 +169,7 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 
 Requires an authenticated session (returns `401` JSON otherwise; CSRF header `X-CSRFToken` required on `POST`, `PATCH`, and `DELETE`). Blocked conversations return `403`.
 
-Each message object is `{id, sender, receiver, message, images, read, read_at, edited_at, deleted, created_at}`. Datetimes are ISO-8601 strings or `null`. A deleted message keeps its row so thread order and read state survive: `deleted: true`, `message: ""`, `images: []`, `edited_at: null`.
+Each message object is `{id, sender, receiver, message, images, read, read_at, edited_at, deleted, created_at, shared_post}`. Datetimes are ISO-8601 strings or `null`. `shared_post` is `null` unless the message shares a post: `{id, available: true, author, text, url}` when the viewer can still see that post, or `{id, available: false}` otherwise. A deleted message keeps its row so thread order and read state survive: `deleted: true`, `message: ""`, `images: []`, `edited_at: null`, `shared_post: null`.
 
 - `GET /api/private-messages/?with=<username>` returns the latest page of messages in ascending order:
   `{"results": [...], "has_more": true|false, "receipts": []}`.
@@ -206,7 +213,7 @@ Each message object is `{id, sender, receiver, message, images, read, read_at, e
 
 ## Data Storage
 
-SQLite (`db.sqlite3`) stores users, profiles, bans, follow graph, blocks, posts, tags, mentions, likes, favorites, hidden-from lists, replies, notifications, reports, private messages, and unread state. Uploaded files are stored under `MEDIA_ROOT`. Neither `db.sqlite3`, `media/`, `staticfiles/`, nor `.venv/` is tracked by git.
+SQLite (`db.sqlite3`) stores users, profiles, bans, follow graph, blocks, mutes, posts, quotes, pins, tags, mentions, likes, favorites, hidden-from lists, replies, notifications, reports, private messages, conversation pins/mutes, and unread state. Uploaded files are stored under `MEDIA_ROOT`. Neither `db.sqlite3`, `media/`, `staticfiles/`, nor `.venv/` is tracked by git.
 
 ## Project Structure
 

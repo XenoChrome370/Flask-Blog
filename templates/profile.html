@@ -76,6 +76,19 @@
                     </form>
                 {% endif %}
                 {% if not profile_blocked %}
+                    {% if is_muted_by_me %}
+                        <form method="POST" action="{% url 'unmute_user' username=profile_user.username %}">
+                            {% csrf_token %}
+                            {% include 'next_field.html' %}
+                            <button type="submit" class="btn btn-outline">Unmute</button>
+                        </form>
+                    {% else %}
+                        <form method="POST" action="{% url 'mute_user' username=profile_user.username %}">
+                            {% csrf_token %}
+                            {% include 'next_field.html' %}
+                            <button type="submit" class="btn btn-outline">Mute</button>
+                        </form>
+                    {% endif %}
                     {% url 'report_user' username=profile_user.username as report_user_url %}
                     {% include 'includes/report_form.html' with action_url=report_user_url field_prefix='report-user' object_id=profile_user.pk summary_label='Report user' %}
                 {% endif %}
@@ -145,19 +158,35 @@
     </div>
 </div>
 
+{% if not profile_blocked %}
+<nav class="feed-tabs profile-tabs" aria-label="Profile feed">
+    <a class="feed-tab{% if profile_tab == 'posts' %} active{% endif %}" href="?tab=posts" {% if profile_tab == 'posts' %}aria-current="true"{% endif %}>Posts</a>
+    <a class="feed-tab{% if profile_tab == 'likes' %} active{% endif %}" href="?tab=likes" {% if profile_tab == 'likes' %}aria-current="true"{% endif %}>Likes</a>
+</nav>
+{% endif %}
+
+{% if pinned_post %}
+    <div class="section-head">
+        <h2>Pinned post</h2>
+    </div>
+    <section class="feed pinned-feed" aria-label="Pinned post">
+        {% include 'includes/post_card.html' with msg=pinned_post %}
+    </section>
+{% endif %}
+
 <div class="section-head">
-    <h2>Posts by {{ profile_user.username }}</h2>
+    <h2>{% if profile_tab == 'likes' %}Liked posts{% else %}Posts by {{ profile_user.username }}{% endif %}</h2>
     <span class="count-pill">{{ page_obj.paginator.count }} post{% if page_obj.paginator.count != 1 %}s{% endif %}</span>
 </div>
 
-<section class="feed" aria-label="Posts by {{ profile_user.username }}">
+<section class="feed" aria-label="{% if profile_tab == 'likes' %}Liked posts{% else %}Posts by {{ profile_user.username }}{% endif %}">
     {% for msg in posts %}
         {% include 'includes/post_card.html' with msg=msg %}
     {% empty %}
         <div class="empty-state">
             {% include 'includes/empty_mark.html' %}
-            <h3>{% if profile_blocked %}Posts unavailable{% else %}No posts yet{% endif %}</h3>
-            <p>{% if profile_blocked %}You can't view these posts because of a block.{% else %}{{ profile_user.username }} hasn't posted anything yet.{% endif %}</p>
+            <h3>{% if profile_blocked %}Posts unavailable{% elif profile_tab == 'likes' %}No liked posts{% else %}No posts yet{% endif %}</h3>
+            <p>{% if profile_blocked %}You can't view these posts because of a block.{% elif profile_tab == 'likes' %}No visible liked posts to show.{% else %}{{ profile_user.username }} hasn't posted anything yet.{% endif %}</p>
         </div>
     {% endfor %}
 </section>

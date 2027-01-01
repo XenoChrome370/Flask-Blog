@@ -157,21 +157,26 @@
             .then(function (data) {
                 if (actionType === 'like') {
                     var liked = !!data.liked;
-                    button.classList.toggle('btn-success', liked);
-                    button.classList.toggle('btn-outline-success', !liked);
                     button.setAttribute('aria-pressed', liked ? 'true' : 'false');
                     var count = button.querySelector('.like-count');
                     if (count && typeof data.likes_count === 'number') {
                         count.textContent = data.likes_count;
                     }
                     var icon = button.querySelector('i');
-                    if (icon) {
-                        icon.classList.remove('is-popping');
-                        void icon.offsetWidth;
-                        icon.classList.add('is-popping');
-                        window.setTimeout(function () {
+                    if (button.classList.contains('reply-like-btn')) {
+                        button.classList.toggle('liked', liked);
+                        if (icon) icon.className = (liked ? 'fas' : 'far') + ' fa-heart';
+                    } else {
+                        button.classList.toggle('btn-success', liked);
+                        button.classList.toggle('btn-outline-success', !liked);
+                        if (icon) {
                             icon.classList.remove('is-popping');
-                        }, 460);
+                            void icon.offsetWidth;
+                            icon.classList.add('is-popping');
+                            window.setTimeout(function () {
+                                icon.classList.remove('is-popping');
+                            }, 460);
+                        }
                     }
                     toast(liked ? 'Liked' : 'Like removed', liked ? 'fas fa-heart' : 'far fa-heart');
                 } else if (actionType === 'favorite') {

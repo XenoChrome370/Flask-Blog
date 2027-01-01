@@ -12,7 +12,7 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -26,10 +26,13 @@ from .forms import (
     EditReplyForm,
     LoginForm,
     MessageForm,
+    NotificationPreferenceForm,
     PrivateMessageForm,
     ProfileForm,
+    QuoteForm,
     ReplyForm,
     ReportForm,
+    SharePostForm,
     SignUpForm,
     StyledPasswordResetForm,
     StyledSetPasswordForm,
@@ -37,18 +40,25 @@ from .forms import (
 )
 from .helpers import (
     active_community_users,
+    attach_quoted_embeds,
     cleanup_unused_hashtags,
     clear_notifications,
+    conversation_muted_ids,
+    conversation_pinned_ids,
     conversations_for,
+    feed_messages_for,
     is_blocked_between,
+    is_muted,
     mark_thread_read,
     normalize_newlines,
     notify,
     notify_post_mentions,
     notify_reply_activity,
     paginate_queryset,
+    quote_target_for,
     redirect_back,
     safe_back_url,
+    search_private_messages,
     serialize_private_message,
     sync_message_tags_and_mentions,
     sync_reply_tags_and_mentions,
@@ -56,15 +66,20 @@ from .helpers import (
     visible_follow_users,
     visible_messages_for,
     visible_notifications_for,
+    visible_replies_queryset,
 )
 from .models import (
     Block,
+    ConversationMute,
+    ConversationPin,
     Message,
     MessageImage,
+    Mute,
     Notification,
     PrivateMessage,
     PrivateMessageImage,
     Reply,
+    ReplyImage,
     Report,
     User,
     schedule_file_deletion,
@@ -76,6 +91,7 @@ from .uploads import normalize_image_list
 logger = logging.getLogger(__name__)
 
 VIEW_METHODS = ['GET', 'HEAD', 'POST']
+PM_SEARCH_MAX_LENGTH = 100
 
 
 class ThrottledPasswordResetView(auth_views.PasswordResetView):
@@ -131,23 +147,35 @@ def _cleanup_saved_files(saved_files):
         delete_stored_file(storage, name)
 
 
-def _create_message_with_images(author, text, hidden_users, image_files):
+def _create_message_with_images(author, text, hidden_users, image_files, quoted_message=None):
     saved_files = []
     try:
         with transaction.atomic():
-            msg = Message.objects.create(author=author, text=text)
+            msg = Message.objects.create(
+                author=author,
+                text=text,
+                is_quote=quoted_message is not None,
+                quoted_message=quoted_message,
+            )
             if hidden_users:
                 msg.hidden_from.set(hidden_users)
             _save_new_images(MessageImage, 'message', msg, image_files, saved_files)
             sync_message_tags_and_mentions(msg)
             notify_post_mentions(msg)
+            if quoted_message is not None:
+                notify(
+                    recipient=quoted_message.author,
+                    actor=author,
+                    kind=Notification.KIND_QUOTE,
+                    message=msg,
+                )
         return msg
     except Exception:
         _cleanup_saved_files(saved_files)
         raise
 
 
-def _create_private_message(sender, receiver, text, image_files):
+def _create_private_message(sender, receiver, text, image_files, shared_message=None):
     saved_files = []
     try:
         with transaction.atomic():
@@ -156,6 +184,7 @@ def _create_private_message(sender, receiver, text, image_files):
                 receiver=receiver,
                 text=text,
                 read=False,
+                shared_message=shared_message,
             )
             _save_new_images(
                 PrivateMessageImage,
@@ -170,6 +199,54 @@ def _create_private_message(sender, receiver, text, image_files):
         raise
 
 
+def _prepare_posts(posts, user):
+    from .helpers import attach_reply_threads
+    attach_quoted_embeds(posts, user)
+    attach_reply_threads(posts)
+    return posts
+
+
+def _profile_tab(request):
+    tab = (request.GET.get('tab') or 'posts').strip().lower()
+    return tab if tab in ('posts', 'likes') else 'posts'
+
+
+def _profile_posts_queryset(viewer, profile_user, tab):
+    if tab == 'likes':
+        return visible_messages_for(viewer).filter(liked_by=profile_user).order_by('-timestamp', '-id')
+    return visible_messages_for(viewer).filter(author=profile_user).order_by('-timestamp', '-id')
+
+
+def _pinned_post_for(viewer, profile_user, tab):
+    if tab != 'posts' or not profile_user.pinned_message_id:
+        return None
+    return visible_messages_for(viewer).filter(
+        pk=profile_user.pinned_message_id,
+        author=profile_user,
+    ).first()
+
+
+def _visible_reply(user, pk):
+    reply_obj = visible_replies_queryset(user).select_related('message', 'author').filter(pk=pk).first()
+    if reply_obj is None:
+        return None
+    if not visible_messages_for(user).filter(pk=reply_obj.message_id).exists():
+        return None
+    return reply_obj
+
+
+def _resolve_reply_parent(post, parent_id, user):
+    if not parent_id:
+        return None
+    parent = _visible_reply(user, parent_id)
+    if parent is None or parent.message_id != post.pk:
+        return False
+    if parent.parent_id:
+        ancestor = _visible_reply(user, parent.parent_id)
+        return ancestor if ancestor is not None else parent
+    return parent
+
+
 @login_required
 def home(request):
     feed_filter = request.GET.get('feed', 'all')
@@ -177,7 +254,7 @@ def home(request):
         feed_filter = 'all'
     q = (request.GET.get('q') or '').strip()[:200]
 
-    visible = visible_messages_for(request.user)
+    visible = feed_messages_for(request.user)
     feed = visible.order_by('-timestamp', '-id')
     if feed_filter == 'following':
         feed = feed.filter(Q(author__in=request.user.following.all()) | Q(author=request.user))
@@ -185,6 +262,7 @@ def home(request):
         feed = feed.filter(text__icontains=q)
 
     page_obj = paginate_queryset(request, feed, settings.POSTS_PER_PAGE)
+    _prepare_posts(page_obj, request.user)
     following_ids = set(request.user.following.values_list('id', flat=True))
     suggested_users = list(
         active_community_users(request.user)
@@ -224,10 +302,15 @@ def home(request):
 @login_required
 def post_detail(request, pk):
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    _prepare_posts([msg], request.user)
     return render(
         request,
         'post_detail.html',
-        {'msg': msg, 'back_url': safe_back_url(request, fallback='home')},
+        {
+            'msg': msg,
+            'back_url': safe_back_url(request, fallback='home'),
+            'community_users': list(active_community_users(request.user)),
+        },
     )
 
 
@@ -277,11 +360,19 @@ def profile(request, username):
         username=username,
     )
     profile_blocked = is_blocked_between(request.user, profile_user)
+    tab = _profile_tab(request)
+    pinned_post = None
     if profile_blocked:
         posts_qs = Message.objects.none()
     else:
-        posts_qs = visible_messages_for(request.user).filter(author=profile_user).order_by('-timestamp', '-id')
+        posts_qs = _profile_posts_queryset(request.user, profile_user, tab)
+        pinned_post = _pinned_post_for(request.user, profile_user, tab)
+        if pinned_post is not None:
+            posts_qs = posts_qs.exclude(pk=pinned_post.pk)
     page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+    _prepare_posts(page_obj, request.user)
+    if pinned_post is not None:
+        _prepare_posts([pinned_post], request.user)
 
     is_following = (
         not profile_blocked
@@ -291,11 +382,12 @@ def profile(request, username):
         blocker=request.user,
         blocked=profile_user,
     ).exists()
+    is_muted_by_me = is_muted(request.user, profile_user)
 
     recent_mentions = []
     if request.user.pk == profile_user.pk:
         mention_posts = list(
-            visible_messages_for(request.user)
+            feed_messages_for(request.user)
             .filter(Q(mentions=profile_user) | Q(replies__mentions=profile_user))
             .exclude(author=profile_user)
             .distinct()
@@ -318,9 +410,13 @@ def profile(request, username):
             'following_users': following,
             'is_following': is_following,
             'is_blocked_by_me': is_blocked_by_me,
+            'is_muted_by_me': is_muted_by_me,
             'profile_blocked': profile_blocked,
+            'profile_tab': tab,
+            'pinned_post': pinned_post,
             'reply_form': ReplyForm(),
             'report_form': ReportForm(),
+            'community_users': list(active_community_users(request.user)),
         },
     )
 
@@ -329,11 +425,12 @@ def profile(request, username):
 def view_hashtag(request, tag):
     tag_lower = tag.lower()
     posts_qs = (
-        visible_messages_for(request.user)
+        feed_messages_for(request.user)
         .filter(hashtags__name=tag_lower)
         .order_by('-timestamp', '-id')
     )
     page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+    _prepare_posts(page_obj, request.user)
     return render(
         request,
         'hashtag.html',
@@ -342,6 +439,7 @@ def view_hashtag(request, tag):
             'posts': page_obj,
             'page_obj': page_obj,
             'reply_form': ReplyForm(),
+            'community_users': list(active_community_users(request.user)),
         },
     )
 
@@ -362,14 +460,26 @@ def change_password(request):
 
 
 def _inbox_context(request, other=None, thread=None, has_older=False, next_before_id=None):
+    q = (request.GET.get('q') or '').strip()[:PM_SEARCH_MAX_LENGTH]
+    search_results = search_private_messages(request.user, q) if q else []
+    thread_items = list(thread) if thread is not None else []
+    for pm in thread_items:
+        pm.shared_post = None
+        if not pm.deleted and pm.shared_message_id:
+            from .helpers import serialize_shared_post
+            pm.shared_post = serialize_shared_post(pm, viewer=request.user)
     return {
         'conversations': conversations_for(request.user),
         'community_users': list(active_community_users(exclude_user=request.user)),
         'active_user': other,
-        'thread': thread if thread is not None else [],
+        'thread': thread_items,
         'has_older': has_older,
         'next_before_id': next_before_id,
         'form': PrivateMessageForm(user=request.user),
+        'inbox_q': q,
+        'search_results': search_results,
+        'conversation_pinned': bool(other and other.pk in conversation_pinned_ids(request.user)),
+        'conversation_muted': bool(other and other.pk in conversation_muted_ids(request.user)),
     }
 
 
@@ -426,7 +536,31 @@ def conversation_view(request, username):
 
     mark_thread_read(request.user, other)
     page_size = settings.PM_PAGE_SIZE
-    batch = list(thread_queryset(request.user, other).order_by('-id')[:page_size + 1])
+    qs = thread_queryset(request.user, other)
+    around_raw = request.GET.get('around_id')
+    around_id = None
+    if around_raw:
+        try:
+            around_id = int(around_raw)
+            if around_id < 1:
+                around_id = None
+        except (TypeError, ValueError):
+            around_id = None
+    if around_id:
+        target = qs.filter(pk=around_id).first()
+        if target is not None:
+            thread, has_older, _has_newer = _around_window(qs, target, page_size)
+            next_before_id = thread[0].id if has_older and thread else None
+            context = _inbox_context(
+                request,
+                other=other,
+                thread=thread,
+                has_older=has_older,
+                next_before_id=next_before_id,
+            )
+            context['around_id'] = around_id
+            return render(request, 'private_messages.html', context)
+    batch = list(qs.order_by('-id')[:page_size + 1])
     has_older = len(batch) > page_size
     thread = list(reversed(batch[:page_size]))
     next_before_id = thread[0].id if has_older and thread else None
@@ -444,7 +578,6 @@ def conversation_view(request, username):
 
 
 RECEIPT_IDS_MAX = 200
-PM_SEARCH_MAX_LENGTH = 100
 
 
 def _parse_receipt_ids(raw):
@@ -608,7 +741,7 @@ def api_private_messages(request):
             mark_thread_read(request.user, other)
 
         payload = {
-            'results': [serialize_private_message(pm) for pm in items],
+            'results': [serialize_private_message(pm, viewer=request.user) for pm in items],
             'has_more': has_more,
             'receipts': _receipts_payload(qs, request.user, receipt_ids),
         }
@@ -664,7 +797,7 @@ def api_private_messages(request):
     try:
         pm = _create_private_message(request.user, receiver, text, normalized_files)
         pm = PrivateMessage.objects.select_related('sender', 'receiver').prefetch_related('images').get(pk=pm.pk)
-        payload = serialize_private_message(pm)
+        payload = serialize_private_message(pm, viewer=request.user)
         payload['status'] = 'success'
         return JsonResponse(payload, status=201)
     except Exception:
@@ -731,7 +864,7 @@ def api_private_message_detail(request, pk):
             .get(pk=pm.pk)
         )
 
-    payload = serialize_private_message(pm)
+    payload = serialize_private_message(pm, viewer=request.user)
     payload['status'] = 'success'
     return JsonResponse(payload)
 
@@ -819,8 +952,9 @@ def favorite_message(request, pk):
 
 @login_required
 def favorites(request):
-    posts_qs = visible_messages_for(request.user).filter(favorited_by=request.user).order_by('-timestamp', '-id')
+    posts_qs = feed_messages_for(request.user).filter(favorited_by=request.user).order_by('-timestamp', '-id')
     page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+    _prepare_posts(page_obj, request.user)
     return render(
         request,
         'favorites.html',
@@ -828,6 +962,7 @@ def favorites(request):
             'posts': page_obj,
             'page_obj': page_obj,
             'reply_form': ReplyForm(),
+            'community_users': list(active_community_users(request.user)),
         },
     )
 
@@ -851,13 +986,31 @@ def unfavorite_message(request, pk):
 @ratelimit('reply')
 def reply(request, pk):
     msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
-    form = ReplyForm(request.POST)
+    form = ReplyForm(request.POST, request.FILES)
     if not form.is_valid():
         _flash_form_errors(request, form)
         return redirect_back(request)
-    reply_obj = Reply.objects.create(message=msg, author=request.user, text=form.cleaned_data['text'])
-    sync_reply_tags_and_mentions(reply_obj)
-    notify_reply_activity(reply_obj)
+    parent = _resolve_reply_parent(msg, form.cleaned_data.get('parent_id'), request.user)
+    if parent is False:
+        messages.error(request, 'That reply is unavailable.')
+        return redirect_back(request)
+    saved_files = []
+    try:
+        with transaction.atomic():
+            reply_obj = Reply.objects.create(
+                message=msg,
+                author=request.user,
+                text=form.cleaned_data['text'],
+                parent=parent,
+            )
+            _save_new_images(ReplyImage, 'reply', reply_obj, form.cleaned_data['images'], saved_files)
+            sync_reply_tags_and_mentions(reply_obj)
+            notify_reply_activity(reply_obj)
+    except Exception:
+        logger.exception('Failed to create reply')
+        _cleanup_saved_files(saved_files)
+        messages.error(request, 'Could not save your reply. Please try again.')
+        return redirect_back(request)
     messages.success(request, 'Reply posted successfully!')
     return redirect_back(request)
 
@@ -972,28 +1125,70 @@ def delete_reply(request, pk):
 @login_required
 @require_http_methods(VIEW_METHODS)
 def edit_reply(request, pk):
-    reply_obj = get_object_or_404(Reply.objects.select_related('author', 'message'), pk=pk)
+    reply_obj = get_object_or_404(
+        Reply.objects.select_related('author', 'message').prefetch_related('images'),
+        pk=pk,
+    )
     if reply_obj.author_id != request.user.id:
         messages.error(request, 'You can only edit your own replies!')
         return redirect_back(request)
     back_url = safe_back_url(request)
-    form = EditReplyForm(
-        request.POST if request.method == 'POST' else None,
-        initial={'text': reply_obj.text},
-    )
-    if request.method == 'POST' and form.is_valid():
-        previous_mention_ids = set(reply_obj.mentions.values_list('pk', flat=True))
-        reply_obj.text = form.cleaned_data['text']
-        reply_obj.save(update_fields=['text'])
-        sync_reply_tags_and_mentions(reply_obj)
-        notify_reply_activity(
-            reply_obj,
-            previous_mention_ids=previous_mention_ids,
-            notify_author=False,
-        )
-        cleanup_unused_hashtags()
-        messages.success(request, 'Reply edited successfully!')
+    if not visible_messages_for(request.user).filter(pk=reply_obj.message_id).exists():
+        messages.error(request, 'That reply is unavailable.')
         return redirect_back(request)
+    existing_images = list(reply_obj.images.all())
+    if request.method == 'POST':
+        valid_image_ids = {img.pk for img in existing_images}
+        remove_ids = set()
+        for raw in request.POST.getlist('remove_images'):
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if value in valid_image_ids:
+                remove_ids.add(value)
+        remaining_count = len(valid_image_ids - remove_ids)
+        form = EditReplyForm(
+            request.POST,
+            request.FILES,
+            initial={'text': reply_obj.text},
+            existing_image_count=remaining_count,
+        )
+        if form.is_valid():
+            saved_files = []
+            try:
+                with transaction.atomic():
+                    previous_mention_ids = set(reply_obj.mentions.values_list('pk', flat=True))
+                    reply_obj.text = form.cleaned_data['text']
+                    reply_obj.save(update_fields=['text'])
+                    sync_reply_tags_and_mentions(reply_obj)
+                    notify_reply_activity(
+                        reply_obj,
+                        previous_mention_ids=previous_mention_ids,
+                        notify_author=False,
+                    )
+                    ReplyImage.objects.filter(reply=reply_obj, pk__in=remove_ids).delete()
+                    _save_new_images(
+                        ReplyImage,
+                        'reply',
+                        reply_obj,
+                        form.cleaned_data['images'],
+                        saved_files,
+                    )
+                    cleanup_unused_hashtags()
+            except Exception:
+                logger.exception('Failed to edit reply %s', pk)
+                _cleanup_saved_files(saved_files)
+                messages.error(request, 'Could not save changes. Please try again.')
+                query = urlencode({'next': back_url})
+                return redirect(f'{request.path}?{query}')
+            messages.success(request, 'Reply edited successfully!')
+            return redirect_back(request)
+    else:
+        form = EditReplyForm(
+            initial={'text': reply_obj.text},
+            existing_image_count=len(existing_images),
+        )
     return render(
         request,
         'edit_reply.html',
@@ -1001,6 +1196,7 @@ def edit_reply(request, pk):
             'reply': reply_obj,
             'form': form,
             'back_url': back_url,
+            'existing_images': existing_images,
         },
     )
 
@@ -1041,10 +1237,20 @@ def my_profile(request):
         form = ProfileForm(instance=user)
         profile_user = user
 
-    posts_qs = visible_messages_for(user).filter(author=user).order_by('-timestamp', '-id')
+    tab = _profile_tab(request)
+    posts_qs = _profile_posts_queryset(user, user, tab)
+    pinned_post = _pinned_post_for(user, user, tab)
+    if pinned_post is not None:
+        posts_qs = posts_qs.exclude(pk=pinned_post.pk)
     page_obj = paginate_queryset(request, posts_qs, settings.POSTS_PER_PAGE)
+    _prepare_posts(page_obj, user)
+    if pinned_post is not None:
+        _prepare_posts([pinned_post], user)
     blocked_rows = list(
         Block.objects.filter(blocker=user).select_related('blocked').order_by('created_at')
+    )
+    muted_rows = list(
+        Mute.objects.filter(muter=user).select_related('muted').order_by('created_at')
     )
     return render(
         request,
@@ -1055,10 +1261,14 @@ def my_profile(request):
             'page_obj': page_obj,
             'form': form,
             'blocked_users': blocked_rows,
+            'muted_users': muted_rows,
             'community_users': list(active_community_users(request.user)),
             'followers': list(visible_follow_users(profile_user.follower_users.all(), user)),
             'following_users': list(visible_follow_users(profile_user.following.all(), user)),
             'delete_account_form': DeleteAccountForm(user),
+            'notification_form': NotificationPreferenceForm(instance=user),
+            'profile_tab': tab,
+            'pinned_post': pinned_post,
         },
     )
 
@@ -1321,3 +1531,260 @@ def web_manifest(request):
 @require_http_methods(['GET', 'HEAD'])
 def favicon_redirect(request):
     return redirect(staticfiles_storage.url('favicon.ico'))
+
+
+def _conversation_peer_or_redirect(request, username):
+    other = get_object_or_404(User, username=username)
+    if other.pk == request.user.pk:
+        messages.error(request, 'You cannot use this action on yourself.')
+        return None, redirect('private_messages')
+    if other.banned or not other.is_active or is_blocked_between(request.user, other):
+        messages.error(request, 'This conversation is unavailable.')
+        return None, redirect('private_messages')
+    return other, None
+
+
+@login_required
+@require_http_methods(VIEW_METHODS)
+@ratelimit('post')
+def quote_message(request, pk):
+    source = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    target = quote_target_for(source)
+    if target is None or not visible_messages_for(request.user).filter(pk=target.pk).exists():
+        messages.error(request, 'That post is unavailable.')
+        return redirect_back(request)
+    back_url = safe_back_url(request)
+    if request.method == 'POST':
+        form = QuoteForm(request.POST, request.FILES, user=request.user)
+        if form.is_valid():
+            try:
+                _create_message_with_images(
+                    request.user,
+                    form.cleaned_data['text'],
+                    form.cleaned_data['hidden_from'],
+                    form.cleaned_data['images'],
+                    quoted_message=target,
+                )
+            except Exception:
+                logger.exception('Failed to quote message %s', pk)
+                messages.error(request, 'Could not save your quote. Please try again.')
+                return redirect_back(request)
+            messages.success(request, 'Quote posted successfully!')
+            return redirect_back(request)
+        _flash_form_errors(request, form)
+    else:
+        form = QuoteForm(user=request.user)
+    _prepare_posts([source], request.user)
+    return render(
+        request,
+        'quote_message.html',
+        {
+            'source': source,
+            'target': target,
+            'form': form,
+            'back_url': back_url,
+            'community_users': list(active_community_users(request.user)),
+        },
+    )
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def pin_message(request, pk):
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    if msg.author_id != request.user.id:
+        messages.error(request, 'You can only pin your own posts.')
+        return redirect_back(request)
+    request.user.pinned_message = msg
+    request.user.save(update_fields=['pinned_message'])
+    messages.success(request, 'Post pinned to your profile.')
+    return redirect_back(request)
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def unpin_message(request, pk):
+    msg = get_object_or_404(Message, pk=pk)
+    if request.user.pinned_message_id == msg.pk:
+        request.user.pinned_message = None
+        request.user.save(update_fields=['pinned_message'])
+        messages.success(request, 'Post unpinned.')
+    return redirect_back(request)
+
+
+@login_required
+def message_likes(request, pk):
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    likers = visible_follow_users(msg.liked_by.all(), request.user)
+    page_obj = paginate_queryset(request, likers, settings.USERS_PER_PAGE)
+    return render(
+        request,
+        'message_likes.html',
+        {
+            'msg': msg,
+            'likers': page_obj,
+            'page_obj': page_obj,
+            'back_url': safe_back_url(request, fallback='home'),
+        },
+    )
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def like_reply(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    reply_obj = _visible_reply(request.user, pk)
+    if reply_obj is None:
+        if is_ajax:
+            return JsonResponse({'error': 'not found'}, status=404)
+        raise Http404('Reply not found')
+    with transaction.atomic():
+        if reply_obj.liked_by.filter(pk=request.user.pk).exists():
+            reply_obj.liked_by.remove(request.user)
+            liked = False
+            clear_notifications(
+                recipient=reply_obj.author,
+                actor=request.user,
+                kind=Notification.KIND_REPLY_LIKE,
+                message=reply_obj.message,
+            )
+        else:
+            reply_obj.liked_by.add(request.user)
+            liked = True
+            notify(
+                recipient=reply_obj.author,
+                actor=request.user,
+                kind=Notification.KIND_REPLY_LIKE,
+                message=reply_obj.message,
+                reply=reply_obj,
+            )
+    if is_ajax:
+        return JsonResponse({'liked': liked, 'likes_count': reply_obj.liked_by.count()})
+    return redirect_back(request)
+
+
+@login_required
+@require_http_methods(VIEW_METHODS)
+@ratelimit('pm')
+def share_message(request, pk):
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    back_url = safe_back_url(request)
+    if request.method == 'POST':
+        form = SharePostForm(request.POST, user=request.user, post=msg)
+        if form.is_valid():
+            try:
+                _create_private_message(
+                    request.user,
+                    form.cleaned_data['receiver'],
+                    form.cleaned_data['text'],
+                    [],
+                    shared_message=msg,
+                )
+            except Exception:
+                logger.exception('Failed to share message %s', pk)
+                messages.error(request, 'Could not share that post. Please try again.')
+                return redirect_back(request)
+            messages.success(request, 'Post shared.')
+            return redirect('conversation', username=form.cleaned_data['receiver'].username)
+        _flash_form_errors(request, form)
+    else:
+        form = SharePostForm(user=request.user, post=msg)
+    return render(
+        request,
+        'share_message.html',
+        {
+            'msg': msg,
+            'form': form,
+            'back_url': back_url,
+            'community_users': list(active_community_users(request.user)),
+        },
+    )
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def mute_user(request, username):
+    if request.user.username == username:
+        messages.error(request, 'You cannot mute yourself.')
+        return redirect_back(request, fallback='users_directory')
+    target = get_object_or_404(User.objects.filter(is_active=True, banned=False), username=username)
+    if is_blocked_between(request.user, target):
+        messages.error(request, 'You cannot mute this user.')
+        return redirect_back(request, fallback='users_directory')
+    Mute.objects.get_or_create(muter=request.user, muted=target)
+    messages.success(request, f'You muted {username}.')
+    return redirect_back(request, fallback='users_directory')
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def unmute_user(request, username):
+    target = get_object_or_404(User, username=username)
+    Mute.objects.filter(muter=request.user, muted=target).delete()
+    messages.success(request, f'You unmuted {username}.')
+    return redirect_back(request, fallback='my_profile')
+
+
+@login_required
+@require_POST
+def save_notification_preferences(request):
+    form = NotificationPreferenceForm(request.POST, instance=request.user)
+    if form.is_valid():
+        form.save()
+        messages.success(request, 'Notification preferences saved.')
+    else:
+        _flash_form_errors(request, form)
+    return redirect('my_profile')
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def pin_conversation(request, username):
+    other, error = _conversation_peer_or_redirect(request, username)
+    if error:
+        return error
+    ConversationPin.objects.get_or_create(user=request.user, other=other)
+    messages.success(request, f'Pinned chat with {username}.')
+    return redirect('conversation', username=username)
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def unpin_conversation(request, username):
+    other, error = _conversation_peer_or_redirect(request, username)
+    if error:
+        return error
+    ConversationPin.objects.filter(user=request.user, other=other).delete()
+    messages.success(request, f'Unpinned chat with {username}.')
+    return redirect('conversation', username=username)
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def mute_conversation(request, username):
+    other, error = _conversation_peer_or_redirect(request, username)
+    if error:
+        return error
+    ConversationMute.objects.get_or_create(user=request.user, other=other)
+    messages.success(request, f'Muted chat with {username}.')
+    return redirect('conversation', username=username)
+
+
+@login_required
+@require_POST
+@ratelimit('social')
+def unmute_conversation(request, username):
+    other, error = _conversation_peer_or_redirect(request, username)
+    if error:
+        return error
+    ConversationMute.objects.filter(user=request.user, other=other).delete()
+    messages.success(request, f'Unmuted chat with {username}.')
+    return redirect('conversation', username=username)

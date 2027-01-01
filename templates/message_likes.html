@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Likes | Message Board{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="page-head-main">
+        <p class="eyebrow">Likes</p>
+        <h1>Liked by</h1>
+        <p class="page-subtitle">People who liked {{ msg.author.username }}'s post.</p>
+    </div>
+    <div class="toolbar">
+        <a href="{{ back_url }}" class="btn btn-ghost">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
+        </a>
+    </div>
+</div>
+
+<section class="panel card">
+    {% if likers %}
+        <div class="likes-list">
+            {% for person in likers %}
+                <a class="likes-row" href="{% url 'profile' username=person.username %}">
+                    {% if person.profile_picture %}
+                        <img src="{{ person.profile_picture.url }}" alt="" class="post-avatar">
+                    {% else %}
+                        <span class="post-avatar-placeholder" aria-hidden="true">{{ person.username|slice:":1"|upper }}</span>
+                    {% endif %}
+                    <strong>{{ person.username }}</strong>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            {% include 'includes/empty_mark.html' %}
+            <h3>No likes yet</h3>
+            <p>When people like this post, they will show up here.</p>
+        </div>
+    {% endif %}
+</section>
+
+{% include 'includes/pagination.html' %}
+{% endblock %}

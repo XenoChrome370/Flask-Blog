@@ -5,13 +5,17 @@ from django.utils import timezone
 
 from .models import (
     Block,
+    ConversationMute,
+    ConversationPin,
     Hashtag,
     Message,
     MessageImage,
+    Mute,
     Notification,
     PrivateMessage,
     PrivateMessageImage,
     Reply,
+    ReplyImage,
     Report,
     User,
 )
@@ -34,12 +38,22 @@ class UserAdmin(DjangoUserAdmin):
     search_fields = ('username', 'email', 'bio')
     actions = (ban_users, unban_users)
     fieldsets = DjangoUserAdmin.fieldsets + (
-        ('Profile', {'fields': ('bio', 'profile_picture', 'banned')}),
+        ('Profile', {'fields': (
+            'bio',
+            'profile_picture',
+            'banned',
+            'pinned_message',
+            'notify_likes',
+            'notify_replies',
+            'notify_mentions',
+            'notify_follows',
+            'notify_quotes',
+        )}),
     )
     add_fieldsets = DjangoUserAdmin.add_fieldsets + (
         ('Profile', {'fields': ('bio', 'profile_picture', 'banned')}),
     )
-    autocomplete_fields = ('following', 'favorite_messages')
+    autocomplete_fields = ('following', 'favorite_messages', 'pinned_message')
 
 
 @admin.register(Hashtag)
@@ -54,6 +68,31 @@ class BlockAdmin(admin.ModelAdmin):
     list_filter = ('created_at',)
     search_fields = ('blocker__username', 'blocked__username')
     autocomplete_fields = ('blocker', 'blocked')
+    readonly_fields = ('created_at',)
+
+
+@admin.register(Mute)
+class MuteAdmin(admin.ModelAdmin):
+    list_display = ('id', 'muter', 'muted', 'created_at')
+    list_filter = ('created_at',)
+    search_fields = ('muter__username', 'muted__username')
+    autocomplete_fields = ('muter', 'muted')
+    readonly_fields = ('created_at',)
+
+
+@admin.register(ConversationMute)
+class ConversationMuteAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'other', 'created_at')
+    search_fields = ('user__username', 'other__username')
+    autocomplete_fields = ('user', 'other')
+    readonly_fields = ('created_at',)
+
+
+@admin.register(ConversationPin)
+class ConversationPinAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'other', 'created_at')
+    search_fields = ('user__username', 'other__username')
+    autocomplete_fields = ('user', 'other')
     readonly_fields = ('created_at',)
 
 
@@ -73,7 +112,7 @@ class MessageAdmin(admin.ModelAdmin):
     list_filter = ('timestamp',)
     search_fields = ('text', 'author__username')
     inlines = (MessageImageInline, ReplyInline)
-    autocomplete_fields = ('hidden_from', 'hashtags', 'mentions')
+    autocomplete_fields = ('hidden_from', 'hashtags', 'mentions', 'quoted_message')
     readonly_fields = ('timestamp',)
 
     @admin.display(description='Text', ordering='text')
@@ -81,11 +120,17 @@ class MessageAdmin(admin.ModelAdmin):
         return obj.text[:80]
 
 
+class ReplyImageInline(admin.TabularInline):
+    model = ReplyImage
+    extra = 0
+
+
 @admin.register(Reply)
 class ReplyAdmin(admin.ModelAdmin):
-    list_display = ('id', 'message', 'author', 'short_text', 'created_at')
+    list_display = ('id', 'message', 'author', 'parent', 'short_text', 'created_at')
     search_fields = ('text', 'author__username')
-    autocomplete_fields = ('message', 'author', 'hashtags', 'mentions')
+    inlines = (ReplyImageInline,)
+    autocomplete_fields = ('message', 'author', 'parent', 'hashtags', 'mentions')
     readonly_fields = ('created_at',)
 
     @admin.display(description='Text')
@@ -104,7 +149,7 @@ class PrivateMessageAdmin(admin.ModelAdmin):
     list_filter = ('read', 'created_at')
     search_fields = ('text', 'sender__username', 'receiver__username')
     inlines = (PrivateMessageImageInline,)
-    autocomplete_fields = ('sender', 'receiver')
+    autocomplete_fields = ('sender', 'receiver', 'shared_message')
     readonly_fields = ('created_at',)
 
     @admin.display(description='Text')

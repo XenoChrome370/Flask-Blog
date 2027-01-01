@@ -1,6 +1,5 @@
 {% load blog_extras %}
-{% with replies=msg.replies.all %}
-<article class="message reveal{% if msg.mentions_me %} mentioned{% endif %}" id="post-{{ msg.pk }}" data-post-id="{{ msg.pk }}">
+<article class="message reveal{% if msg.mentions_me %} mentioned{% endif %}{% if msg.is_pinned %} pinned{% endif %}" id="post-{{ msg.pk }}" data-post-id="{{ msg.pk }}">
     <header class="message-header">
         <a class="message-author" href="{% url 'profile' username=msg.author.username %}">
             {% if msg.author.profile_picture %}
@@ -12,6 +11,8 @@
                 <span class="author-line">
                     <strong class="author-name">{{ msg.author.username }}</strong>
                     {% if msg.mentions_me %}<span class="mention-badge">Mentioned you</span>{% endif %}
+                    {% if msg.is_pinned %}<span class="pin-badge">Pinned</span>{% endif %}
+                    {% if msg.is_quote %}<span class="quote-badge">Quote</span>{% endif %}
                 </span>
                 <span class="post-timestamp">
                     <a href="{% url 'post_detail' pk=msg.pk %}" class="timestamp-link">
@@ -23,6 +24,23 @@
 
         {% if msg.author_id == request.user.id %}
             <div class="message-owner-actions">
+                {% if msg.is_pinned %}
+                    <form method="POST" action="{% url 'unpin_message' pk=msg.pk %}">
+                        {% csrf_token %}
+                        {% include 'next_field.html' %}
+                        <button type="submit" class="icon-btn" title="Unpin post" aria-label="Unpin post">
+                            <i class="fas fa-thumbtack" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                {% else %}
+                    <form method="POST" action="{% url 'pin_message' pk=msg.pk %}">
+                        {% csrf_token %}
+                        {% include 'next_field.html' %}
+                        <button type="submit" class="icon-btn" title="Pin post" aria-label="Pin post">
+                            <i class="fas fa-thumbtack" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                {% endif %}
                 <a href="{% url 'edit_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="icon-btn" title="Edit message" aria-label="Edit message">
                     <i class="fas fa-pen" aria-hidden="true"></i>
                 </a>
@@ -37,7 +55,13 @@
         {% endif %}
     </header>
 
-    <div class="message-body">{{ msg.text|post_text }}</div>
+    {% if msg.text %}
+        <div class="message-body">{{ msg.text|post_text }}</div>
+    {% endif %}
+
+    {% if msg.is_quote %}
+        {% include 'includes/quoted_post.html' with quoted=msg.quoted_embed %}
+    {% endif %}
 
     {% with images=msg.images.all %}
         {% if images %}
@@ -61,6 +85,9 @@
                     <span class="like-count">{{ msg.likes_count }}</span>
                 </button>
             </form>
+            <a href="{% url 'message_likes' pk=msg.pk %}" class="post-action-link likes-link">
+                <span>Liked by</span>
+            </a>
 
             {% if msg.is_favorited %}
                 <form method="POST" action="{% url 'unfavorite_message' pk=msg.pk %}" data-ajax-action="favorite">
@@ -84,8 +111,17 @@
 
             <button type="button" class="post-action-link" data-reply-focus="reply-{{ msg.pk }}">
                 <i class="far fa-comment" aria-hidden="true"></i>
-                <span>Reply{% if replies %}<span class="action-count">{{ replies|length }}</span>{% endif %}</span>
+                <span>Reply{% if msg.visible_reply_count %}<span class="action-count">{{ msg.visible_reply_count }}</span>{% endif %}</span>
             </button>
+
+            <a href="{% url 'quote_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="post-action-link">
+                <i class="fas fa-quote-left" aria-hidden="true"></i>
+                <span>Quote</span>
+            </a>
+            <a href="{% url 'share_message' pk=msg.pk %}?next={{ request.get_full_path|urlencode }}" class="post-action-link">
+                <i class="fas fa-share" aria-hidden="true"></i>
+                <span>Share</span>
+            </a>
         {% else %}
             <span class="likers-info">{{ msg.likes_count }} like{% if msg.likes_count != 1 %}s{% endif %}</span>
         {% endif %}
@@ -106,44 +142,35 @@
     {% endif %}
 
     <div class="replies" id="replies-{{ msg.pk }}" aria-label="Replies">
-        {% for reply in replies %}
-            <div class="reply">
-                <div class="reply-head">
-                    <a href="{% url 'profile' username=reply.author.username %}" class="reply-author"><strong>{{ reply.author.username }}</strong></a>
-                    <time class="reply-time" datetime="{{ reply.created_at|date:'c' }}" data-localize>{{ reply.created_at|date:"H:i" }}</time>
+        {% for reply in msg.thread_replies %}
+            {% include 'includes/reply_item.html' with reply=reply nested=False %}
+            {% if reply.child_replies %}
+                <div class="reply-children">
+                    {% for child in reply.child_replies %}
+                        {% include 'includes/reply_item.html' with reply=child nested=True %}
+                    {% endfor %}
                 </div>
-                <div class="reply-text">{{ reply.text|post_text }}</div>
-                {% if reply.author_id == request.user.id %}
-                    <div class="reply-actions">
-                        <a href="{% url 'edit_reply' pk=reply.pk %}?next={{ request.get_full_path|urlencode }}">
-                            <i class="fas fa-pen" aria-hidden="true"></i> Edit
-                        </a>
-                        <form method="POST" action="{% url 'delete_reply' pk=reply.pk %}" data-confirm="Delete this reply?">
-                            {% csrf_token %}
-                            {% include 'next_field.html' %}
-                            <button type="submit" class="link-button">
-                                <i class="fas fa-trash" aria-hidden="true"></i> Delete
-                            </button>
-                        </form>
-                    </div>
-                {% elif request.user.is_authenticated %}
-                    {% url 'report_reply' pk=reply.pk as report_reply_url %}
-                    {% include 'includes/report_form.html' with action_url=report_reply_url field_prefix='report-reply' object_id=reply.pk summary_label='Report reply' %}
-                {% endif %}
-            </div>
+            {% endif %}
         {% endfor %}
     </div>
 
     {% if request.user.is_authenticated %}
-        <form method="POST" action="{% url 'reply' pk=msg.pk %}" class="reply-form">
+        <form method="POST" action="{% url 'reply' pk=msg.pk %}" class="reply-form" id="reply-form-{{ msg.pk }}" enctype="multipart/form-data">
             {% csrf_token %}
             {% include 'next_field.html' %}
+            <input type="hidden" name="parent_id" value="" data-reply-parent>
+            <p class="replying-to-label" data-replying-label hidden></p>
             <div class="input-group">
                 <label class="sr-only" for="reply-{{ msg.pk }}">Write a reply to {{ msg.author.username }}</label>
-                <textarea id="reply-{{ msg.pk }}" name="text" rows="1" maxlength="{{ reply_max_length }}" placeholder="Write a reply..." required></textarea>
+                <textarea id="reply-{{ msg.pk }}" name="text" rows="1" maxlength="{{ reply_max_length }}" placeholder="Write a reply..."></textarea>
+                <label class="file-picker reply-attach" for="reply-images-{{ msg.pk }}" title="Attach images">
+                    <i class="fas fa-image" aria-hidden="true"></i>
+                    <span class="sr-only">Attach images to reply</span>
+                    <input type="file" id="reply-images-{{ msg.pk }}" name="images" accept="image/png,image/jpeg,image/gif" multiple>
+                </label>
                 <button type="submit" class="btn btn-primary">Reply</button>
             </div>
+            <small class="field-hint">Up to {{ max_images_per_reply }} images. Text or an image is required.</small>
         </form>
     {% endif %}
 </article>
-{% endwith %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load blog_extras %}
+
+{% block title %}Quote post | Message Board{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="page-head-main">
+        <p class="eyebrow">Quote</p>
+        <h1>Quote this post</h1>
+        <p class="page-subtitle">Add an optional comment and share it with the community.</p>
+    </div>
+    <div class="toolbar">
+        <a href="{{ back_url }}" class="btn btn-ghost">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
+        </a>
+    </div>
+</div>
+
+<section class="panel card">
+    {% include 'includes/quoted_post.html' with quoted=target %}
+    {% include 'includes/non_field_errors.html' with form=form %}
+    <form method="POST" action="{% url 'quote_message' pk=source.pk %}" enctype="multipart/form-data" class="form-stack">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ back_url }}">
+        {% include 'includes/field.html' with field=form.text %}
+        <div class="field">
+            <label for="quote-images">Add images (optional)</label>
+            <input type="file" name="images" id="quote-images" accept="image/png,image/jpeg,image/gif" multiple>
+        </div>
+        <button type="submit" class="btn btn-primary">Post quote</button>
+    </form>
+</section>
+{% endblock %}

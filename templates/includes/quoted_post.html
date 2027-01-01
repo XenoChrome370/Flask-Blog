@@ -1,0 +1,27 @@
+{% if quoted %}
+    <div class="quoted-post">
+        <a class="quoted-post-author" href="{% url 'profile' username=quoted.author.username %}">
+            {% if quoted.author.profile_picture %}
+                <img src="{{ quoted.author.profile_picture.url }}" alt="" class="quoted-post-avatar">
+            {% else %}
+                <span class="quoted-post-avatar quoted-post-avatar-fallback" aria-hidden="true">{{ quoted.author.username|slice:":1"|upper }}</span>
+            {% endif %}
+            <strong>{{ quoted.author.username }}</strong>
+        </a>
+        {% if quoted.text %}
+            <p class="quoted-post-text">{{ quoted.text|truncatechars:220 }}</p>
+        {% endif %}
+        {% with images=quoted.images.all %}
+            {% if images %}
+                <div class="quoted-post-images">
+                    {% for img in images|slice:":3" %}
+                        <img src="{{ img.image.url }}" alt="" loading="lazy" decoding="async">
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+        <a class="quoted-post-link" href="{% url 'post_detail' pk=quoted.pk %}">View quoted post</a>
+    </div>
+{% else %}
+    <div class="quoted-post quoted-post-unavailable" role="status">Post unavailable</div>
+{% endif %}

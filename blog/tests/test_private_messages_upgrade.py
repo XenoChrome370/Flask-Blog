@@ -43,6 +43,7 @@ class PrivateMessagesUpgradeTests(BaseTestCase):
             {
                 'id', 'sender', 'receiver', 'message', 'images',
                 'read', 'read_at', 'edited_at', 'deleted', 'created_at',
+                'shared_post',
             },
         )
         self.assertEqual(data['message'], 'hello bob')
@@ -52,6 +53,7 @@ class PrivateMessagesUpgradeTests(BaseTestCase):
         self.assertIsNone(data['edited_at'])
         self.assertFalse(data['deleted'])
         self.assertEqual(data['created_at'], pm.created_at.isoformat())
+        self.assertIsNone(data['shared_post'])
 
         listed = self.client.get('/api/private-messages/?with=bob').json()
         self.assertEqual(listed['receipts'], [])

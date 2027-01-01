@@ -20,10 +20,30 @@
 <div class="edit-wrap">
     <section class="panel card">
         {% include 'includes/non_field_errors.html' with form=form %}
-        <form method="POST" action="{% url 'edit_reply' pk=reply.pk %}" class="form-stack">
+        <form method="POST" action="{% url 'edit_reply' pk=reply.pk %}" class="form-stack" enctype="multipart/form-data">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ back_url }}">
             {% include 'includes/field.html' with field=form.text %}
+            {% if existing_images %}
+                <fieldset class="field image-remove-fieldset">
+                    <legend>Current images (check to remove)</legend>
+                    <div class="existing-image-grid">
+                        {% for img in existing_images %}
+                            <label class="existing-image-item" for="remove-reply-image-{{ img.pk }}">
+                                <img src="{{ img.image.url }}" alt="Attached reply image" loading="lazy" class="edit-thumb">
+                                <span class="existing-image-check">
+                                    <input type="checkbox" name="remove_images" value="{{ img.pk }}" id="remove-reply-image-{{ img.pk }}"> Remove
+                                </span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+            {% endif %}
+            <div class="field">
+                <label for="edit-reply-images">Add images (optional)</label>
+                <input type="file" name="images" id="edit-reply-images" accept="image/png,image/jpeg,image/gif" multiple>
+                <small class="field-hint">Up to {{ max_images_per_reply }} images in total.</small>
+            </div>
 
             <div class="toolbar edit-actions-row">
                 <button type="submit" class="btn btn-primary">

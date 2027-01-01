@@ -69,6 +69,20 @@
         </form>
     </section>
 
+    <section class="panel card">
+        <h3><i class="fas fa-bell" aria-hidden="true"></i> Notifications</h3>
+        <form method="POST" action="{% url 'save_notification_preferences' %}" class="form-stack preference-form">
+            {% csrf_token %}
+            {% for field in notification_form %}
+                <label class="preference-row">
+                    {{ field }}
+                    <span>{{ field.label }}</span>
+                </label>
+            {% endfor %}
+            <button type="submit" class="btn btn-outline">Save preferences</button>
+        </form>
+    </section>
+
     <section class="panel card profile-post-section">
         <h3><i class="fas fa-paper-plane" aria-hidden="true"></i> Post a Message</h3>
         <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" class="form-stack" id="messageForm">
@@ -111,19 +125,51 @@
     </section>
 {% endif %}
 
+{% if muted_users %}
+    <section class="panel card blocked-panel" aria-labelledby="mutedTitle">
+        <h3 id="mutedTitle"><i class="fas fa-volume-xmark" aria-hidden="true"></i> Muted users</h3>
+        <div class="blocked-list">
+            {% for row in muted_users %}
+                <div class="blocked-row">
+                    <a href="{% url 'profile' username=row.muted.username %}">{{ row.muted.username }}</a>
+                    <form method="POST" action="{% url 'unmute_user' username=row.muted.username %}">
+                        {% csrf_token %}
+                        {% include 'next_field.html' %}
+                        <button type="submit" class="btn btn-outline btn-sm">Unmute</button>
+                    </form>
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+{% endif %}
+
+<nav class="feed-tabs profile-tabs" aria-label="Your profile feed">
+    <a class="feed-tab{% if profile_tab == 'posts' %} active{% endif %}" href="?tab=posts" {% if profile_tab == 'posts' %}aria-current="true"{% endif %}>Posts</a>
+    <a class="feed-tab{% if profile_tab == 'likes' %} active{% endif %}" href="?tab=likes" {% if profile_tab == 'likes' %}aria-current="true"{% endif %}>Likes</a>
+</nav>
+
+{% if pinned_post %}
+    <div class="section-head">
+        <h2>Pinned post</h2>
+    </div>
+    <section class="feed pinned-feed" aria-label="Pinned post">
+        {% include 'includes/post_card.html' with msg=pinned_post %}
+    </section>
+{% endif %}
+
 <div class="section-head">
-    <h2>Your posts</h2>
+    <h2>{% if profile_tab == 'likes' %}Liked posts{% else %}Your posts{% endif %}</h2>
     <span class="count-pill">{{ page_obj.paginator.count }} post{% if page_obj.paginator.count != 1 %}s{% endif %}</span>
 </div>
 
-<section class="feed" aria-label="Your posts">
+<section class="feed" aria-label="{% if profile_tab == 'likes' %}Liked posts{% else %}Your posts{% endif %}">
     {% for msg in posts %}
         {% include 'includes/post_card.html' with msg=msg %}
     {% empty %}
         <div class="empty-state">
             {% include 'includes/empty_mark.html' %}
-            <h3>No posts yet</h3>
-            <p>You haven't posted any messages yet. Use the composer above to share your first one.</p>
+            <h3>{% if profile_tab == 'likes' %}No liked posts{% else %}No posts yet{% endif %}</h3>
+            <p>{% if profile_tab == 'likes' %}Posts you like will show up here.{% else %}You haven't posted any messages yet. Use the composer above to share your first one.{% endif %}</p>
         </div>
     {% endfor %}
 </section>

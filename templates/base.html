@@ -24,7 +24,7 @@
     <title>{% block title %}Message Board{% endblock %}</title>
     {% block head %}{% endblock %}
 </head>
-<body class="{% if request.user.is_authenticated %}has-nav{% endif %}">
+<body class="{% if request.user.is_authenticated %}has-nav{% endif %}" {% if request.user.is_authenticated %}data-username="{{ request.user.username }}"{% endif %}>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="topbar">
         <div class="topbar-inner">
@@ -116,6 +116,8 @@
     <script src="{% static 'js/password_toggle.js' %}"></script>
     <script src="{% static 'js/main.js' %}"></script>
     <script src="{% static 'js/refresh.js' %}"></script>
+    <script src="{% static 'js/replies.js' %}"></script>
+    <script src="{% static 'js/composer_draft.js' %}"></script>
     {% block scripts %}{% endblock %}
     <script src="{% static 'js/liquid-glass.js' %}"></script>
 </body>

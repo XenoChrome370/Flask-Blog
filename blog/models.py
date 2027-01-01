@@ -51,6 +51,18 @@ class User(AbstractUser):
         related_name='favorited_by',
         blank=True,
     )
+    pinned_message = models.ForeignKey(
+        'Message',
+        on_delete=models.SET_NULL,
+        related_name='pinned_by',
+        null=True,
+        blank=True,
+    )
+    notify_likes = models.BooleanField(default=True)
+    notify_replies = models.BooleanField(default=True)
+    notify_mentions = models.BooleanField(default=True)
+    notify_follows = models.BooleanField(default=True)
+    notify_quotes = models.BooleanField(default=True)
 
     class Meta:
         ordering = ['username']
@@ -85,8 +97,16 @@ class Message(models.Model):
         on_delete=models.CASCADE,
         related_name='messages',
     )
-    text = models.TextField(max_length=MESSAGE_MAX_LENGTH)
+    text = models.TextField(max_length=MESSAGE_MAX_LENGTH, blank=True, default='')
     timestamp = models.DateTimeField(auto_now_add=True)
+    is_quote = models.BooleanField(default=False)
+    quoted_message = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        related_name='quotes',
+        null=True,
+        blank=True,
+    )
     liked_by = models.ManyToManyField(
         User,
         related_name='liked_messages',
@@ -114,7 +134,10 @@ class Message(models.Model):
             models.Index(fields=['-timestamp', '-id'], name='message_feed_idx'),
         ]
         constraints = [
-            models.CheckConstraint(condition=~Q(text=''), name='message_text_nonempty'),
+            models.CheckConstraint(
+                condition=~Q(text='') | Q(is_quote=True),
+                name='message_text_nonempty',
+            ),
         ]
 
     def __str__(self):
@@ -147,8 +170,20 @@ class Reply(models.Model):
         on_delete=models.CASCADE,
         related_name='replies',
     )
-    text = models.TextField(max_length=REPLY_MAX_LENGTH)
+    text = models.TextField(max_length=REPLY_MAX_LENGTH, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        related_name='children',
+        null=True,
+        blank=True,
+    )
+    liked_by = models.ManyToManyField(
+        User,
+        related_name='liked_replies',
+        blank=True,
+    )
     hashtags = models.ManyToManyField(
         Hashtag,
         related_name='replies',
@@ -163,12 +198,24 @@ class Reply(models.Model):
     class Meta:
         ordering = ['id']
         verbose_name_plural = 'replies'
-        constraints = [
-            models.CheckConstraint(condition=~Q(text=''), name='reply_text_nonempty'),
-        ]
 
     def __str__(self):
         return f'{self.author.username}: {self.text[:40]}'
+
+
+class ReplyImage(models.Model):
+    reply = models.ForeignKey(
+        Reply,
+        on_delete=models.CASCADE,
+        related_name='images',
+    )
+    image = models.ImageField(upload_to='replies/')
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return self.image.name
 
 
 class PrivateMessage(models.Model):
@@ -187,6 +234,13 @@ class PrivateMessage(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
     edited_at = models.DateTimeField(null=True, blank=True)
     deleted = models.BooleanField(default=False)
+    shared_message = models.ForeignKey(
+        Message,
+        on_delete=models.SET_NULL,
+        related_name='shared_in_private_messages',
+        null=True,
+        blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -221,11 +275,15 @@ class Notification(models.Model):
     KIND_REPLY = 'reply'
     KIND_LIKE = 'like'
     KIND_FOLLOW = 'follow'
+    KIND_QUOTE = 'quote'
+    KIND_REPLY_LIKE = 'reply_like'
     KIND_CHOICES = (
         (KIND_MENTION, 'Mention'),
         (KIND_REPLY, 'Reply'),
         (KIND_LIKE, 'Like'),
         (KIND_FOLLOW, 'Follow'),
+        (KIND_QUOTE, 'Quote'),
+        (KIND_REPLY_LIKE, 'Reply like'),
     )
 
     recipient = models.ForeignKey(
@@ -361,6 +419,87 @@ class Block(models.Model):
         return f'{self.blocker.username} blocked {self.blocked.username}'
 
 
+class Mute(models.Model):
+    muter = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='mutes_made',
+    )
+    muted = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='mutes_received',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['muter', 'muted'], name='unique_mute_pair'),
+            models.CheckConstraint(
+                condition=~Q(muter=models.F('muted')),
+                name='prevent_self_mute',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.muter.username} muted {self.muted.username}'
+
+
+class ConversationMute(models.Model):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='conversation_mutes',
+    )
+    other = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='conversation_muted_by',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'other'], name='unique_conversation_mute'),
+            models.CheckConstraint(
+                condition=~Q(user=models.F('other')),
+                name='prevent_self_conversation_mute',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.user.username} muted chat with {self.other.username}'
+
+
+class ConversationPin(models.Model):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='conversation_pins',
+    )
+    other = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='conversation_pinned_by',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'other'], name='unique_conversation_pin'),
+            models.CheckConstraint(
+                condition=~Q(user=models.F('other')),
+                name='prevent_self_conversation_pin',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.user.username} pinned chat with {self.other.username}'
+
+
 @receiver(post_delete, sender=User)
 def delete_user_profile_picture(sender, instance, **kwargs):
     _schedule_field_file_delete(instance.profile_picture)
@@ -368,6 +507,11 @@ def delete_user_profile_picture(sender, instance, **kwargs):
 
 @receiver(post_delete, sender=MessageImage)
 def delete_message_image_file(sender, instance, **kwargs):
+    _schedule_field_file_delete(instance.image)
+
+
+@receiver(post_delete, sender=ReplyImage)
+def delete_reply_image_file(sender, instance, **kwargs):
     _schedule_field_file_delete(instance.image)
 
 
