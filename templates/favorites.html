@@ -27,7 +27,7 @@
         {% include 'includes/post_card.html' with msg=msg %}
     {% empty %}
         <div class="empty-state">
-            <i class="far fa-star" aria-hidden="true"></i>
+            {% include 'includes/empty_mark.html' %}
             <h3>No favorites yet</h3>
             <p>Star posts from your feed and they'll be saved here for later.</p>
             <a href="{% url 'home' %}" class="btn btn-primary">Browse the feed</a>

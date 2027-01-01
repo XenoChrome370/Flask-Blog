@@ -22,7 +22,7 @@
         {% include 'includes/post_card.html' with msg=msg %}
     {% empty %}
         <div class="empty-state">
-            <i class="fas fa-hashtag" aria-hidden="true"></i>
+            {% include 'includes/empty_mark.html' %}
             <h3>No messages found</h3>
             <p>Nobody has posted with #{{ tag }} yet, or visible posts don't use it.</p>
             <a href="{% url 'home' %}" class="btn btn-primary">Back to feed</a>

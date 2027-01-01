@@ -106,8 +106,8 @@ body::after {
 
 .logo-mark .brand-mark-svg {
     display: block;
-    width: 21px;
-    height: 21px;
+    width: 22px;
+    height: 22px;
 }
 
 .auth-aside-mark.logo-mark {
@@ -1009,6 +1009,221 @@ body::after {
 }
 
 /* --------------------------------------------------------------------------
+   Playful micro-interactions for remaining static actions
+   -------------------------------------------------------------------------- */
+
+.btn-follow,
+.btn-unfollow {
+    position: relative;
+    overflow: hidden;
+    transition:
+        transform var(--lg-t-fast) var(--lg-spring-soft),
+        box-shadow var(--lg-t-fast) ease,
+        background-color var(--lg-t-fast) ease,
+        border-color var(--lg-t-fast) ease,
+        color var(--lg-t-fast) ease,
+        filter var(--lg-t-fast) ease;
+}
+
+.btn-follow:hover {
+    transform: translateY(-1px);
+    border-color: rgba(241, 220, 154, 0.55);
+    box-shadow: 0 8px 20px rgba(230, 193, 90, 0.16);
+}
+
+.btn-unfollow:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.05);
+}
+
+.btn-follow:active,
+.btn-unfollow:active,
+.btn-follow.is-pressing,
+.btn-unfollow.is-pressing {
+    transform: scale(0.94);
+    transition-duration: var(--lg-t-press);
+}
+
+.btn-follow.is-pressing {
+    box-shadow: 0 0 0 4px rgba(230, 193, 90, 0.22), 0 10px 24px rgba(230, 193, 90, 0.2);
+}
+
+.btn-unfollow.is-pressing {
+    box-shadow: 0 0 0 4px rgba(248, 113, 113, 0.2);
+}
+
+.message-body .hashtag,
+.message-body .mention,
+.reply .hashtag,
+.reply .mention {
+    display: inline-block;
+    transition:
+        transform var(--lg-t-med) var(--lg-spring),
+        background-color var(--lg-t-fast) ease,
+        color var(--lg-t-fast) ease;
+}
+
+.message-body .hashtag:hover,
+.reply .hashtag:hover,
+.message-body .mention:hover,
+.reply .mention:hover {
+    transform: translateY(-1px) scale(1.04);
+}
+
+.message-body .hashtag:active,
+.reply .hashtag:active,
+.message-body .mention:active,
+.reply .mention:active {
+    transform: scale(0.96);
+    transition-duration: var(--lg-t-press);
+}
+
+.tag-chip:hover {
+    transform: translateY(-3px) scale(1.05);
+}
+
+.nav-unread-count,
+.conversation-unread {
+    transform-origin: center;
+}
+
+.composer.is-ready {
+    border-color: rgba(241, 220, 154, 0.46);
+    box-shadow:
+        0 0 0 4px rgba(230, 193, 90, 0.1),
+        0 26px 60px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 248, 226, 0.16);
+}
+
+.composer.is-ready .btn-primary {
+    box-shadow:
+        0 12px 28px rgba(230, 193, 90, 0.34),
+        inset 0 1px 0 rgba(255, 252, 232, 0.6);
+}
+
+.composer:focus-within {
+    box-shadow:
+        0 0 0 5px rgba(230, 193, 90, 0.12),
+        0 28px 64px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 248, 226, 0.16);
+}
+
+.empty-mark.logo-mark {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 6px;
+    border-radius: 16px;
+}
+
+.empty-mark.logo-mark .brand-mark-svg {
+    width: 30px;
+    height: 30px;
+}
+
+.user-card {
+    transition: transform var(--lg-t-med) var(--lg-spring-soft), border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-med) ease;
+}
+
+.user-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+}
+
+.user-card .user-avatar {
+    transition: transform var(--lg-t-med) var(--lg-spring);
+}
+
+.user-card:hover .user-avatar {
+    transform: scale(1.08) rotate(-3deg);
+}
+
+.user-card:active {
+    transform: translateY(-1px) scale(0.985);
+    transition-duration: var(--lg-t-press);
+}
+
+.notification-row {
+    transition: transform var(--lg-t-med) var(--lg-spring-soft), border-color var(--lg-t-fast) ease, box-shadow var(--lg-t-med) ease, background-color var(--lg-t-fast) ease;
+}
+
+.notification-row:hover {
+    transform: translateY(-2px);
+    border-color: rgba(230, 193, 90, 0.28);
+}
+
+.notification-row:active {
+    transform: scale(0.99);
+    transition-duration: var(--lg-t-press);
+}
+
+.pagination .btn {
+    transition: transform var(--lg-t-med) var(--lg-spring), border-color var(--lg-t-fast) ease, background-color var(--lg-t-fast) ease;
+}
+
+.pagination .btn:hover:not(.is-disabled) {
+    transform: translateY(-1px);
+}
+
+.pagination .btn:active:not(.is-disabled) {
+    transform: scale(0.95);
+    transition-duration: var(--lg-t-press);
+}
+
+.conversation-row:hover {
+    transform: translateX(4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .nav-unread-count,
+    .conversation-unread {
+        animation: lgBadgePulse 1.15s ease-out 2;
+    }
+
+    .empty-mark.logo-mark {
+        animation:
+            lgEmptyIn 0.5s var(--lg-spring) both,
+            lgEmptyFloat 3.6s ease-in-out 0.5s infinite;
+    }
+
+    .page-auth .logo-mark {
+        animation: lgAuthSettle 0.62s var(--lg-spring) both;
+    }
+
+    .page-auth .auth-aside-mark.logo-mark {
+        animation-delay: 40ms;
+    }
+}
+
+@keyframes lgBadgePulse {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(230, 193, 90, 0.45); }
+    45% { transform: scale(1.16); box-shadow: 0 0 0 7px rgba(230, 193, 90, 0); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(230, 193, 90, 0); }
+}
+
+@keyframes lgEmptyIn {
+    from { transform: translateY(10px) scale(0.86); }
+    to { transform: translateY(0) scale(1); }
+}
+
+@keyframes lgEmptyFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-5px); }
+}
+
+@keyframes lgAuthSettle {
+    from { transform: translateY(8px) scale(0.88) rotate(-6deg); }
+    to { transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+.lg-tab-hidden .empty-mark.logo-mark,
+.lg-tab-hidden .nav-unread-count,
+.lg-tab-hidden .conversation-unread,
+.lg-tab-hidden .page-auth .logo-mark,
+.lg-tab-hidden body::after {
+    animation: none !important;
+}
+
+/* --------------------------------------------------------------------------
    Reduced motion — instant, calm, fully legible UI
    -------------------------------------------------------------------------- */
 
@@ -1042,7 +1257,11 @@ body::after {
     .toast.is-leaving,
     .image-preview-item,
     .advanced-panel,
-    .reply-form.lg-flash-focus {
+    .reply-form.lg-flash-focus,
+    .nav-unread-count,
+    .conversation-unread,
+    .empty-mark.logo-mark,
+    .page-auth .logo-mark {
         animation: none !important;
     }
 
@@ -1059,15 +1278,35 @@ body::after {
     .user-card:hover,
     .feature-card:hover,
     .btn-primary:hover,
+    .btn-follow:hover,
+    .btn-unfollow:hover,
     .tag-chip:hover,
-    .conversation-row:hover {
+    .conversation-row:hover,
+    .notification-row:hover,
+    .pagination .btn:hover,
+    .message-body .hashtag:hover,
+    .message-body .mention:hover,
+    .reply .hashtag:hover,
+    .reply .mention:hover,
+    .user-card:hover .user-avatar {
         transform: none !important;
     }
 
     .btn:active:not(:disabled),
+    .btn-follow:active,
+    .btn-unfollow:active,
+    .btn-follow.is-pressing,
+    .btn-unfollow.is-pressing,
     .feed-tab:active,
     .tag-chip:active,
-    .icon-btn:active:not(:disabled) {
+    .icon-btn:active:not(:disabled),
+    .user-card:active,
+    .notification-row:active,
+    .pagination .btn:active,
+    .message-body .hashtag:active,
+    .message-body .mention:active,
+    .reply .hashtag:active,
+    .reply .mention:active {
         transform: none;
     }
 

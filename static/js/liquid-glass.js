@@ -209,7 +209,7 @@
     document.addEventListener('pointerdown', function (event) {
         if (reduceMotion || !tabVisible() || (event.button !== undefined && event.button !== 0)) return;
         if (!event.target || !event.target.closest) return;
-        var btn = event.target.closest('.btn-primary, .nav-compose, .like-btn, .favorite-btn');
+        var btn = event.target.closest('.btn-primary, .nav-compose, .like-btn, .favorite-btn, .btn-follow, .btn-unfollow');
         if (!btn || btn.disabled) return;
 
         var rect = btn.getBoundingClientRect();
@@ -619,4 +619,40 @@
             motionQuery.addListener(onMotionPreferenceChange);
         }
     }
+
+    /* ------------------------------------------------------------------
+       9. Composer ready state, follow press flash, hidden-tab calm
+       ------------------------------------------------------------------ */
+    var composer = document.querySelector('.composer');
+    var composerInput = document.getElementById('messageInput');
+    if (composer && composerInput) {
+        var syncComposerReady = function () {
+            composer.classList.toggle('is-ready', composerInput.value.trim().length > 0);
+        };
+        composerInput.addEventListener('input', syncComposerReady);
+        syncComposerReady();
+    }
+
+    function clearPressing() {
+        document.querySelectorAll('.btn-follow.is-pressing, .btn-unfollow.is-pressing').forEach(function (btn) {
+            btn.classList.remove('is-pressing');
+        });
+    }
+
+    document.addEventListener('pointerdown', function (event) {
+        if (event.button !== undefined && event.button !== 0) return;
+        if (!event.target || !event.target.closest) return;
+        var followBtn = event.target.closest('.btn-follow, .btn-unfollow');
+        if (!followBtn || followBtn.disabled) return;
+        followBtn.classList.add('is-pressing');
+    });
+    document.addEventListener('pointerup', clearPressing);
+    document.addEventListener('pointercancel', clearPressing);
+
+    if (!tabVisible()) {
+        document.documentElement.classList.add('lg-tab-hidden');
+    }
+    document.addEventListener('visibilitychange', function () {
+        document.documentElement.classList.toggle('lg-tab-hidden', !tabVisible());
+    });
 })();

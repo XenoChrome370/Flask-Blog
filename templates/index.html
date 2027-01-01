@@ -112,7 +112,7 @@
             {% include 'includes/post_card.html' with msg=msg %}
         {% empty %}
             <div class="empty-state">
-                <i class="far fa-comments" aria-hidden="true"></i>
+                {% include 'includes/empty_mark.html' %}
                 {% if q %}
                     <h3>No matching posts</h3>
                     <p>No visible posts match “{{ q }}”.</p>

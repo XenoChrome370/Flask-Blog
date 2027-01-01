@@ -1,0 +1,262 @@
+/* ==========================================================================
+   404 page — recovery layout and Lost Dispatch mini-game
+   Loaded only on the custom not-found template.
+   ========================================================================== */
+
+.page.page-not-found,
+.app-shell .page.page-not-found {
+    width: min(100%, 860px);
+    max-width: 860px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.not-found {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.not-found-hero,
+.not-found-game {
+    padding: 28px 24px 26px;
+}
+
+.not-found-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.not-found-code {
+    margin: 4px 0 2px;
+    font-family: var(--font-display);
+    font-size: clamp(3.4rem, 12vw, 5.4rem);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 0.9;
+    background: linear-gradient(135deg, #f1dc9a 0%, #e6c15a 42%, #a9761a 120%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.not-found-hero .gradient-title {
+    margin: 4px 0 10px;
+    font-size: clamp(1.8rem, 5vw, 2.6rem);
+}
+
+.not-found-lead {
+    max-width: 46ch;
+    margin: 0 0 18px;
+    color: var(--text-muted);
+    font-size: 0.98rem;
+}
+
+.not-found-search {
+    width: min(100%, 520px);
+    margin-bottom: 16px;
+    text-align: left;
+}
+
+.not-found-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+
+.not-found-game-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.not-found-game h2 {
+    margin: 0 0 6px;
+}
+
+.not-found-game-copy {
+    margin: 0;
+    max-width: 46ch;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+}
+
+.not-found-hud {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(64px, 1fr));
+    gap: 8px;
+    margin: 0;
+    min-width: 210px;
+}
+
+.not-found-hud div {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.28);
+    text-align: center;
+}
+
+.not-found-hud dt {
+    color: var(--text-faint);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.not-found-hud dd {
+    margin: 2px 0 0;
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--accent);
+}
+
+.not-found-stage {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background:
+        radial-gradient(420px 180px at 50% 0%, rgba(230, 193, 90, 0.12), transparent 70%),
+        #0b0907;
+}
+
+.not-found-canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2 / 1;
+    touch-action: none;
+    cursor: pointer;
+}
+
+.not-found-canvas:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+}
+
+.not-found-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 20px;
+    background: rgba(7, 7, 7, 0.58);
+    text-align: center;
+    pointer-events: none;
+}
+
+.not-found-overlay[hidden] {
+    display: none;
+}
+
+.not-found-overlay-kicker {
+    margin: 0;
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.not-found-overlay-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.not-found-overlay-copy {
+    margin: 0;
+    max-width: 34ch;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.not-found-game-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.not-found-pad {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+button.btn.not-found-pad-btn {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0;
+    touch-action: manipulation;
+}
+
+.not-found-game-controls .btn,
+.not-found-actions .btn {
+    min-height: 44px;
+}
+
+.not-found-status {
+    margin: 12px 0 0;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+}
+
+@media (max-width: 640px) {
+    .not-found-hero,
+    .not-found-game {
+        padding: 22px 16px 20px;
+    }
+
+    .not-found-game-head {
+        flex-direction: column;
+    }
+
+    .not-found-hud {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .not-found-actions .btn,
+    .not-found-search .btn {
+        width: 100%;
+    }
+
+    .not-found-game-controls .btn-primary,
+    .not-found-game-controls .btn-outline {
+        flex: 1 1 140px;
+    }
+
+    .not-found-pad {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    button.btn.not-found-pad-btn {
+        flex: 1;
+    }
+
+    .not-found-canvas {
+        aspect-ratio: 4 / 3;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .not-found-canvas {
+        cursor: default;
+    }
+}

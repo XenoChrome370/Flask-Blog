@@ -35,7 +35,7 @@
         </article>
     {% empty %}
         <div class="empty-state">
-            <i class="far fa-bell" aria-hidden="true"></i>
+            {% include 'includes/empty_mark.html' %}
             <h3>No notifications yet</h3>
             <p>When someone mentions, replies, likes, or follows you, it will show up here.</p>
         </div>

@@ -156,6 +156,7 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 - `/api/private-messages/` — JSON private message API (see below)
 - `/api/private-messages/<id>/` — `PATCH` edit or `DELETE` soft-delete one of your own private messages
 - `/admin/` — Django admin
+- Unknown URLs render a custom 404 page with recovery links and a small **Lost Dispatch** browser game
 
 ### Private Message JSON API
 

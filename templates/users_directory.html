@@ -78,7 +78,7 @@
     </div>
 {% else %}
     <div class="empty-state">
-        <i class="fas fa-users" aria-hidden="true"></i>
+        {% include 'includes/empty_mark.html' %}
         {% if q %}
             <h3>No matching people</h3>
             <p>No one matches “{{ q }}”.</p>

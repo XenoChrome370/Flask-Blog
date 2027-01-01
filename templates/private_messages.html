@@ -76,7 +76,7 @@
             </div>
         {% else %}
             <div class="empty-state inbox-empty" id="conversationEmpty">
-                <i class="far fa-comments" aria-hidden="true"></i>
+                {% include 'includes/empty_mark.html' %}
                 <h3>No conversations yet</h3>
                 <p>Start a chat from New chat, a profile, or the users directory.</p>
             </div>
@@ -207,7 +207,7 @@
                         </article>
                     {% empty %}
                         <div class="empty-state thread-empty" id="threadEmpty">
-                            <i class="far fa-comment-dots" aria-hidden="true"></i>
+                            {% include 'includes/empty_mark.html' %}
                             <h3>No messages yet</h3>
                             <p>Say hello to {{ active_user.username }}.</p>
                         </div>
@@ -250,7 +250,7 @@
             <p class="thread-hint">Enter to send · Shift+Enter for a new line · Up to {{ max_images_per_pm }} images ({{ max_image_size_mb }} MB each)</p>
         {% else %}
             <div class="empty-state thread-placeholder">
-                <i class="far fa-envelope" aria-hidden="true"></i>
+                {% include 'includes/empty_mark.html' %}
                 <h3>Select a conversation</h3>
                 <p>Choose a chat on the left, or start a new one.</p>
             </div>

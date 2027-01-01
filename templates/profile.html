@@ -155,7 +155,7 @@
         {% include 'includes/post_card.html' with msg=msg %}
     {% empty %}
         <div class="empty-state">
-            <i class="far fa-comments" aria-hidden="true"></i>
+            {% include 'includes/empty_mark.html' %}
             <h3>{% if profile_blocked %}Posts unavailable{% else %}No posts yet{% endif %}</h3>
             <p>{% if profile_blocked %}You can't view these posts because of a block.{% else %}{{ profile_user.username }} hasn't posted anything yet.{% endif %}</p>
         </div>

@@ -1,14 +1,132 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}404 Not Found | Message Board{% endblock %}
+{% block page_class %}page-not-found{% endblock %}
+
+{% block head %}
+    <link rel="stylesheet" href="{% static 'css/not-found.css' %}">
+{% endblock %}
 
 {% block content %}
-<div class="empty-state not-found-block">
-    <p class="eyebrow error-eyebrow">Error 404</p>
-    <h1 class="gradient-title">Page not found</h1>
-    <p>Sorry, the page you are looking for doesn't exist, was deleted, or isn't visible to you.</p>
-    <a href="{% url 'home' %}" class="btn btn-primary">
-        <i class="fas fa-house" aria-hidden="true"></i> Go back to the homepage
-    </a>
-</div>
+<section class="not-found" aria-labelledby="notFoundTitle">
+    <div class="not-found-hero card">
+        {% include 'includes/empty_mark.html' %}
+        <p class="not-found-code" aria-hidden="true">404</p>
+        <p class="eyebrow error-eyebrow">Error 404</p>
+        <h1 id="notFoundTitle" class="gradient-title">Page not found</h1>
+        <p class="not-found-lead">
+            This address is missing, was deleted, or isn’t visible to you.
+            Head back to the feed, or stay a moment and catch a few lost posts.
+        </p>
+
+        {% if request.user.is_authenticated %}
+            <form method="GET" action="{% url 'home' %}" class="search-bar card not-found-search" role="search">
+                <div class="search-field">
+                    <i class="fas fa-magnifying-glass search-field-icon" aria-hidden="true"></i>
+                    <label class="sr-only" for="notFoundSearch">Search posts</label>
+                    <input type="search" name="q" id="notFoundSearch" placeholder="Search visible posts..." maxlength="200">
+                </div>
+                <button type="submit" class="btn btn-outline">
+                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i> Search
+                </button>
+            </form>
+        {% endif %}
+
+        <div class="not-found-actions">
+            <a href="{% url 'home' %}" class="btn btn-primary">
+                <i class="fas fa-house" aria-hidden="true"></i> Go back to the homepage
+            </a>
+            {% if request.user.is_authenticated %}
+                <a href="{% url 'users_directory' %}" class="btn btn-outline">
+                    <i class="fas fa-users" aria-hidden="true"></i> Browse people
+                </a>
+            {% else %}
+                <a href="{% url 'login' %}" class="btn btn-outline">
+                    <i class="fas fa-right-to-bracket" aria-hidden="true"></i> Log in
+                </a>
+                <a href="{% url 'signup' %}" class="btn btn-ghost">
+                    <i class="fas fa-user-plus" aria-hidden="true"></i> Sign up
+                </a>
+            {% endif %}
+            <a href="{% url 'about' %}" class="btn btn-ghost">
+                <i class="fas fa-circle-info" aria-hidden="true"></i> About
+            </a>
+        </div>
+    </div>
+
+    <section class="not-found-game card" id="lostDispatch" aria-labelledby="lostDispatchTitle">
+        <div class="not-found-game-head">
+            <div>
+                <p class="eyebrow">While you wait</p>
+                <h2 id="lostDispatchTitle">Lost Dispatch</h2>
+                <p class="not-found-game-copy" id="lostDispatchHelp">
+                    Catch the gold posts in your tray. Let a post fall, or catch a broken link, and you lose a life.
+                </p>
+            </div>
+            <dl class="not-found-hud">
+                <div>
+                    <dt>Score</dt>
+                    <dd id="lostDispatchScore">0</dd>
+                </div>
+                <div>
+                    <dt>Best</dt>
+                    <dd id="lostDispatchBest">0</dd>
+                </div>
+                <div>
+                    <dt>Lives</dt>
+                    <dd id="lostDispatchLives">3</dd>
+                </div>
+            </dl>
+        </div>
+
+        <div class="not-found-stage">
+            <canvas
+                id="lostDispatchCanvas"
+                class="not-found-canvas"
+                width="640"
+                height="320"
+                tabindex="0"
+                role="application"
+                aria-label="Lost Dispatch game"
+                aria-describedby="lostDispatchHelp lostDispatchStatus"
+            ></canvas>
+            <div class="not-found-overlay" id="lostDispatchOverlay">
+                <p class="not-found-overlay-kicker" id="lostDispatchOverlayKicker">Ready</p>
+                <p class="not-found-overlay-title" id="lostDispatchOverlayTitle">Catch the missing posts</p>
+                <p class="not-found-overlay-copy" id="lostDispatchOverlayCopy">Use arrow keys, A and D, or drag the tray.</p>
+            </div>
+        </div>
+
+        <div class="not-found-game-controls">
+            <button type="button" class="btn btn-primary" id="lostDispatchStart">
+                <i class="fas fa-play" aria-hidden="true"></i>
+                <span id="lostDispatchStartLabel">Start game</span>
+            </button>
+            <button type="button" class="btn btn-outline" id="lostDispatchPause" disabled>
+                <i class="fas fa-pause" aria-hidden="true"></i>
+                <span>Pause</span>
+            </button>
+            <div class="not-found-pad" role="group" aria-label="Move tray">
+                <button type="button" class="btn btn-secondary not-found-pad-btn" id="lostDispatchLeft" aria-label="Move tray left">
+                    <i class="fas fa-arrow-left" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn btn-secondary not-found-pad-btn" id="lostDispatchRight" aria-label="Move tray right">
+                    <i class="fas fa-arrow-right" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+
+        <p class="not-found-status" id="lostDispatchStatus" role="status" aria-live="polite">
+            Press Start game, then catch the gold posts.
+        </p>
+        <noscript>
+            <p class="not-found-status">The game needs JavaScript. You can still use the links above to get back to the board.</p>
+        </noscript>
+    </section>
+</section>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/not_found_game.js' %}"></script>
 {% endblock %}
