@@ -4,12 +4,14 @@ This file is for coding agents (Cursor, Kimi, Claude Code, etc.) working in this
 
 ## What this project is
 
-A small social community web app — posts with images, replies, likes, favorites, hashtags, mentions, follows, blocking, profiles, and **private messages** — now running on **Django 5.2** (it began as a Flask prototype; the directory name is historical). Server-rendered Django templates + vanilla JS, SQLite, no frontend build step, no third-party JS/CSS CDNs.
+A small social community web app — posts with images, replies, likes, favorites, quotes, hashtags, mentions, follows, blocking, muting, notifications, reports, profiles, and **private messages** — now running on **Django 5.2** (it began as a Flask prototype; the directory name is historical). Server-rendered Django templates + vanilla JS, SQLite, no frontend build step, no third-party JS/CSS CDNs. Uploaded media is served only through authorized `/media/` views.
 
 ## Layout
 
 - `config/` — Django settings, root URLs, WSGI/ASGI.
-- `blog/` — app code: `models.py`, `views.py`, `forms.py`, `helpers.py`, `uploads.py`, `ratelimit.py`, `middleware.py`, `admin.py`, `urls.py`, `constants.py`, `checks.py`, `templatetags/`, `migrations/`, `tests/`.
+- `blog/` — app code: `models.py`, `forms.py`, `uploads.py`, `ratelimit.py`, `middleware.py`, `admin.py`, `urls.py`, `constants.py`, `checks.py`, `templatetags/`, `migrations/`, `tests/`.
+- `blog/views/` — view package (`auth`, `posts`, `social`, `inbox`, `media`); `blog/views/__init__.py` re-exports the handlers used by `blog/urls.py`.
+- `blog/helpers/` — helper package; `blog/helpers/__init__.py` re-exports the previous `helpers.py` API.
 - `templates/` — Django templates; partials in `templates/includes/`.
 - `static/` — CSS design system (`styles.css`, `refresh.css`, `liquid-glass.css`), vanilla JS modules, self-hosted fonts, Font Awesome vendored under `static/vendor/fontawesome/`.
 - `.venv/` — Python 3.13 virtualenv (gitignored). `db.sqlite3`, `media/`, `staticfiles/` are gitignored.
@@ -22,6 +24,7 @@ Always use the project virtualenv:
 .venv/bin/python manage.py check                    # system checks + compiles all templates
 .venv/bin/python manage.py makemigrations --check   # must report no changes unless you added a model change
 .venv/bin/python manage.py test                     # full test suite (isolated test DB + temp media)
+.venv/bin/ruff check .                              # lint
 .venv/bin/python manage.py test blog.tests.test_messaging_blocks_reset -v 2   # one module
 .venv/bin/python manage.py runserver 8000
 ```
@@ -42,6 +45,7 @@ Tests must pass before a task is called done. If you change a model, create the 
 
 ## Repo facts
 
-- Private messaging lives in: `PrivateMessage` / `PrivateMessageImage` (`blog/models.py`), inbox helpers (`blog/helpers.py`: `thread_queryset`, `conversations_for`, `mark_thread_read`, `serialize_private_message`, `unread_count_for`), views `private_messages_view`, `conversation_view`, `api_private_messages` (`blog/views.py`), form `PrivateMessageForm` (`blog/forms.py`), template `templates/private_messages.html`, JS `static/js/private_messages.js` + `static/js/private_message_search.js`.
-- Inbox routes: `/inbox/`, `/inbox/<username>/`, API `/api/private-messages/` (GET list with `with`, `since_id`, `before_id`; POST JSON/multipart). The inbox page polls the API.
+- Private messaging lives in: `PrivateMessage` / `PrivateMessageImage` (`blog/models.py`), inbox helpers (`blog/helpers/messaging.py`: `thread_queryset`, `conversations_for`, `mark_thread_read`, `serialize_private_message`, `unread_count_for`), views in `blog/views/inbox.py`, form `PrivateMessageForm` (`blog/forms.py`), template `templates/private_messages.html`, JS `static/js/private_messages.js`, `static/js/private_message_search.js`, `static/js/private_message_lightbox.js`, and `static/js/inbox_live.js`.
+- Inbox routes: `/inbox/`, `/inbox/<username>/`, API `/api/private-messages/` (GET list with `with`, `since_id`, `before_id`, `around_id`, `q`, `receipt_ids`; POST JSON/multipart; PATCH/DELETE on `/api/private-messages/<id>/`). `/api/conversations/` refreshes inbox rows and the Messages badge. `/api/users/?q=` searches members for mentions, hide-from, new chat, and share.
+- `docs/` holds historical implementation plans and is not current API documentation.
 - `README.md` is the canonical feature/API/setup documentation.

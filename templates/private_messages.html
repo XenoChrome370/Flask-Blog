@@ -13,7 +13,7 @@
     </div>
 </div>
 
-<section class="inbox-shell {% if active_user %}has-thread{% endif %}" aria-label="Private messages">
+<section class="inbox-shell {% if active_user %}has-thread{% endif %}" aria-label="Private messages" data-conversations-url="{% url 'api_conversations' %}" data-inbox-url="{% url 'private_messages' %}">
     <aside class="inbox-list" aria-label="Conversations">
         <div class="inbox-list-head">
             <div class="inbox-search">
@@ -49,18 +49,7 @@
         <div id="newChatPanel" class="new-chat-panel" hidden>
             <label class="sr-only" for="userSearchInput">Search people</label>
             <input type="search" id="userSearchInput" placeholder="Search people..." autocomplete="off">
-            <div id="userList" class="new-chat-users" role="listbox" aria-label="People">
-                {% for user in community_users %}
-                    <a href="{% url 'conversation' username=user.username %}" class="new-chat-user" data-username="{{ user.username }}" role="option">
-                        {% if user.profile_picture %}
-                            <img src="{{ user.profile_picture.url }}" alt="" class="conversation-avatar">
-                        {% else %}
-                            <span class="conversation-avatar avatar-fallback" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
-                        {% endif %}
-                        <span>{{ user.username }}</span>
-                    </a>
-                {% endfor %}
-            </div>
+            <div id="userList" class="new-chat-users" role="listbox" aria-label="People" data-user-search-url="{% url 'api_users' %}" data-inbox-url="{% url 'private_messages' %}"></div>
         </div>
 
         {% if conversations %}
@@ -262,15 +251,15 @@
                                     {% endif %}
                                     {% if msg.sender_id == request.user.id %}
                                         <span class="pm-status">{% if msg.read %}Seen{% else %}Sent{% endif %}</span>
+                                        <div class="pm-actions" role="group" aria-label="Message actions">
+                                            <button type="button" class="pm-action-btn pm-edit-btn" data-pm-action="edit" aria-label="Edit message" title="Edit message">
+                                                <i class="fas fa-pen" aria-hidden="true"></i>
+                                            </button>
+                                            <button type="button" class="pm-action-btn pm-delete-btn" data-pm-action="delete" aria-label="Delete message" title="Delete message">
+                                                <i class="fas fa-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
                                     {% endif %}
-                                    <div class="pm-actions" role="group" aria-label="Message actions">
-                                        <button type="button" class="pm-action-btn pm-edit-btn" data-pm-action="edit" aria-label="Edit message" title="Edit message">
-                                            <i class="fas fa-pen" aria-hidden="true"></i>
-                                        </button>
-                                        <button type="button" class="pm-action-btn pm-delete-btn" data-pm-action="delete" aria-label="Delete message" title="Delete message">
-                                            <i class="fas fa-trash" aria-hidden="true"></i>
-                                        </button>
-                                    </div>
                                 {% endif %}
                             </div>
                         </article>
@@ -345,6 +334,9 @@
 {% endblock %}
 
 {% block scripts %}
+    <script src="{% static 'js/user_search.js' %}"></script>
     <script src="{% static 'js/private_message_search.js' %}"></script>
+    <script src="{% static 'js/inbox_live.js' %}"></script>
+    <script src="{% static 'js/private_message_lightbox.js' %}"></script>
     <script src="{% static 'js/private_messages.js' %}"></script>
 {% endblock %}

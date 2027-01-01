@@ -1,0 +1,17 @@
+<div id="advancedSettings" class="advanced-panel"{% if hide_from_always_open %}{% else %} hidden{% endif %}>
+    <label for="hideFromSearch"><strong>Hide from (optional)</strong></label>
+    <input type="search" id="hideFromSearch" placeholder="Search users..." aria-label="Search users to hide from" autocomplete="off" data-user-search="hide-from">
+    <div id="hideFromResults" class="mention-list" role="listbox" aria-label="Hide-from suggestions" hidden></div>
+    <div id="hideFromSelected" class="hide-from-selected" aria-live="polite">
+        {% for user in hidden_from_users %}
+            <span class="hide-from-chip" data-user-id="{{ user.pk }}" data-username="{{ user.username }}">
+                {{ user.username }}
+                <button type="button" class="hide-from-remove" aria-label="Stop hiding from {{ user.username }}">Remove</button>
+                <input type="hidden" name="hidden_from" value="{{ user.pk }}">
+            </span>
+        {% endfor %}
+    </div>
+    <label class="sr-only" for="hiddenFromUsernames">Usernames to hide this post from</label>
+    <input type="text" id="hiddenFromUsernames" name="hidden_from_usernames" placeholder="Or type usernames, separated by commas" value="{{ hidden_from_usernames|default:'' }}">
+    <small class="field-hint">Search to add people, or type usernames if JavaScript is unavailable.</small>
+</div>

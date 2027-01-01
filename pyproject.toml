@@ -1,0 +1,23 @@
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+extend-exclude = [
+    ".venv",
+    "static/vendor",
+    "blog/migrations",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["blog", "config"]
+
+[tool.ruff.lint.per-file-ignores]
+"blog/views/*.py" = ["F403", "F405"]
+"blog/helpers/*.py" = ["F403", "F405"]
+"blog/views/__init__.py" = ["F401", "F403"]
+"blog/helpers/__init__.py" = ["F401", "F403"]
+"blog/views/common.py" = ["F401", "F403", "F405"]
+"blog/helpers/_base.py" = ["F401", "F403"]

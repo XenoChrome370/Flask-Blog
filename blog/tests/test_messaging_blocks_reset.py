@@ -95,7 +95,7 @@ class MessagingBlocksAndResetTests(BaseTestCase):
 
         self.assertEqual(self.client.get('/api/private-messages/?with=bob&since_id=abc').status_code, 400)
         self.assertEqual(self.client.get('/api/private-messages/?with=bob&before_id=0').status_code, 400)
-        self.assertEqual(self.client.get(f'/api/private-messages/?with=bob&since_id=1&before_id=5').status_code, 400)
+        self.assertEqual(self.client.get('/api/private-messages/?with=bob&since_id=1&before_id=5').status_code, 400)
 
         last_id = PrivateMessage.objects.order_by('-id').first().id
         PrivateMessage.objects.create(sender=self.bob, receiver=self.alice, text='new one')
@@ -515,6 +515,7 @@ class MessagingBlocksAndResetTests(BaseTestCase):
 
     def test_custom_404_and_static_storage_urls(self):
         from django.test import override_settings
+
         from blog.storages import AppStaticFilesStorage
 
         response = self.client.get('/this-page-does-not-exist-xyz/')

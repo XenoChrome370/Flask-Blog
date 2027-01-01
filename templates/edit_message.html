@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load blog_extras %}
+{% load static blog_extras %}
 
 {% block title %}Edit Message | Message Board{% endblock %}
 
@@ -48,8 +48,7 @@
                 <small class="field-hint">Keep at most {{ max_images_per_post }} images total ({{ max_image_size_mb }} MB each).</small>
             </div>
 
-            {% include 'includes/field.html' with field=form.hidden_from %}
-            <small class="field-hint">Hold Ctrl/Cmd to select multiple people. Changing this updates who can see the post.</small>
+            {% include 'includes/hide_from.html' with hide_from_always_open=True hidden_from_users=hidden_from_users %}
 
             <div class="toolbar edit-actions-row">
                 <button type="submit" class="btn btn-primary">
@@ -60,4 +59,8 @@
         </form>
     </section>
 </div>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/user_search.js' %}"></script>
 {% endblock %}

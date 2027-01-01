@@ -180,7 +180,7 @@ class CommunityFeatureTests(BaseTestCase):
         self.assertFalse(Reply.objects.filter(text='too many').exists())
 
     def test_mute_hides_feed_not_profile_and_prefs_block_notifications(self):
-        post = Message.objects.create(author=self.bob, text='bob feed post')
+        Message.objects.create(author=self.bob, text='bob feed post')
         self.client.post(reverse('mute_user', kwargs={'username': 'bob'}), {'next': '/'})
         self.assertTrue(Mute.objects.filter(muter=self.alice, muted=self.bob).exists())
 
@@ -215,7 +215,7 @@ class CommunityFeatureTests(BaseTestCase):
             ).exists()
         )
 
-        prefs = self.client.force_login(self.alice)
+        self.client.force_login(self.alice)
         save = self.client.post(
             reverse('save_notification_preferences'),
             {

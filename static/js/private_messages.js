@@ -1590,7 +1590,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const clickedImg = trigger.tagName === 'IMG' ? trigger : trigger.querySelector('img');
         const index = Math.max(0, imgs.indexOf(clickedImg));
         const sources = imgs.map(function (img) { return img.getAttribute('src') || img.src; });
-        openPmLightbox(sources, index, trigger.closest('.pm-image-btn') || trigger);
+        if (window.PMLightbox) window.PMLightbox.open(sources, index, trigger.closest('.pm-image-btn') || trigger);
     });
 
     if (loadOlderBtn) {
@@ -1676,51 +1676,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     lastBox.focus({ preventScroll: true });
                 } catch (err) {
                     /* focus optional */
-                }
-            }
-        });
-    }
-
-    if (lightbox) {
-        if (lightboxClose) lightboxClose.addEventListener('click', closePmLightbox);
-        if (lightboxPrev) lightboxPrev.addEventListener('click', function () { stepPmLightbox(-1); });
-        if (lightboxNext) lightboxNext.addEventListener('click', function () { stepPmLightbox(1); });
-        lightbox.addEventListener('click', function (event) {
-            if (event.target === lightbox || event.target === lightboxInner) closePmLightbox();
-        });
-        lightbox.addEventListener('cancel', function (event) {
-            event.preventDefault();
-            closePmLightbox();
-        });
-        lightbox.addEventListener('close', function () {
-            if (!lightboxActive) return;
-            lightboxActive = false;
-            cleanupPmLightbox();
-        });
-        lightbox.addEventListener('keydown', function (event) {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                closePmLightbox();
-            } else if (event.key === 'ArrowRight' && lightboxSources.length > 1) {
-                event.preventDefault();
-                stepPmLightbox(1);
-            } else if (event.key === 'ArrowLeft' && lightboxSources.length > 1) {
-                event.preventDefault();
-                stepPmLightbox(-1);
-            } else if (event.key === 'Tab') {
-                const focusables = Array.prototype.slice.call(
-                    lightbox.querySelectorAll('button:not(:disabled)')
-                ).filter(function (btn) { return !btn.hidden; });
-                if (!focusables.length) return;
-                const first = focusables[0];
-                const last = focusables[focusables.length - 1];
-                if (event.shiftKey && (document.activeElement === first || !lightbox.contains(document.activeElement))) {
-                    event.preventDefault();
-                    last.focus();
-                } else if (!event.shiftKey && (document.activeElement === last || !lightbox.contains(document.activeElement))) {
-                    event.preventDefault();
-                    first.focus();
                 }
             }
         });

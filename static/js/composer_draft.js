@@ -26,7 +26,10 @@ document.addEventListener('DOMContentLoaded', function () {
     forms.forEach(function (form) {
         var input = form.querySelector('textarea[name="text"]');
         if (!input) return;
-        if (draft && !input.value) input.value = draft;
+        if (draft && !input.value) {
+            input.value = draft;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         input.addEventListener('input', function () {
             writeDraft(input.value);
         });

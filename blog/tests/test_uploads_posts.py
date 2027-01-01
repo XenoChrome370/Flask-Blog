@@ -6,7 +6,7 @@ from django.test import override_settings
 from PIL import Image
 
 from blog.helpers import sync_message_tags_and_mentions, visible_messages_for
-from blog.models import Hashtag, Message, MessageImage, Reply, User
+from blog.models import Hashtag, Message, MessageImage, Reply
 
 from .base import BaseTestCase
 
@@ -141,7 +141,7 @@ class UploadAndPostTests(BaseTestCase):
 
     def test_atomic_rollback_when_tag_sync_fails_after_files_written(self):
         files = [self.upload('one.png', self.make_png_bytes())]
-        with mock.patch('blog.views.sync_message_tags_and_mentions', side_effect=RuntimeError('boom')), self.assertLogs('blog.views', level='ERROR'):
+        with mock.patch('blog.views.posts.sync_message_tags_and_mentions', side_effect=RuntimeError('boom')), self.assertLogs('blog.views', level='ERROR'):
             self.client.post(self.post_url(), {'text': 'tag fail #tag', 'images': files, 'next': '/'})
         self.assertEqual(Message.objects.count(), 0)
         self.assertEqual(MessageImage.objects.count(), 0)
@@ -231,8 +231,8 @@ class UploadAndPostTests(BaseTestCase):
         bob_view = visible_messages_for(self.bob).get(pk=msg.pk)
         self.assertTrue(bob_view.mentions_me)
         self.assertTrue(bob_view.is_liked is False)
-        self.assertEqual(self.client.get(f'/hashtags/newtag/').context['page_obj'].paginator.count, 1)
-        self.assertEqual(self.client.get(f'/hashtags/oldtag/').context['page_obj'].paginator.count, 0)
+        self.assertEqual(self.client.get('/hashtags/newtag/').context['page_obj'].paginator.count, 1)
+        self.assertEqual(self.client.get('/hashtags/oldtag/').context['page_obj'].paginator.count, 0)
 
     def test_edit_image_total_count_enforced_against_remaining_images(self):
         files = [
@@ -328,7 +328,7 @@ class UploadAndPostTests(BaseTestCase):
 
     def test_exact_mentions_recent_list_links_and_hidden_from_privacy(self):
         ann = self.create_user('ann')
-        anna = self.create_user('anna')
+        self.create_user('anna')
         m1 = Message.objects.create(author=self.bob, text='hello @ann!')
         sync_message_tags_and_mentions(m1)
         m2 = Message.objects.create(author=self.bob, text='hello @anna and mail@ann.com')

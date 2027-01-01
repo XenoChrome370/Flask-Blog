@@ -13,6 +13,23 @@ document.addEventListener('DOMContentLoaded', function () {
             label.hidden = false;
             label.textContent = 'Replying to ' + (button.getAttribute('data-reply-author') || 'reply');
         }
+        var cancel = form.querySelector('[data-reply-cancel]');
+        if (cancel) cancel.hidden = false;
         if (textarea) textarea.focus();
+    });
+
+    document.addEventListener('click', function (event) {
+        var cancel = event.target.closest('[data-reply-cancel]');
+        if (!cancel) return;
+        var form = cancel.closest('form');
+        if (!form) return;
+        var parentInput = form.querySelector('[data-reply-parent]');
+        var label = form.querySelector('[data-replying-label]');
+        if (parentInput) parentInput.value = '';
+        if (label) {
+            label.hidden = true;
+            label.textContent = '';
+        }
+        cancel.hidden = true;
     });
 });

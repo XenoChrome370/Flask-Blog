@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load blog_extras %}
+{% load static blog_extras %}
 
 {% block title %}Post by {{ msg.author.username }} | Message Board{% endblock %}
 {% block page_class %}page-feed{% endblock %}
@@ -20,4 +20,8 @@
     <section class="feed" aria-label="Post thread">
         {% include 'includes/post_card.html' with msg=msg detail_page=True %}
     </section>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/replies.js' %}"></script>
 {% endblock %}

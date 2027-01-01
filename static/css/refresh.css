@@ -1376,6 +1376,29 @@ kbd {
     padding: 0 18px;
 }
 
+.hide-from-selected {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.hide-from-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid rgba(230, 193, 90, 0.28);
+    border-radius: 999px;
+}
+
+.hide-from-remove {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
 /* --------------------------------------------------------------------------
    Inbox under app shell
    -------------------------------------------------------------------------- */
@@ -1386,9 +1409,25 @@ kbd {
     margin: 0;
 }
 
-.app-shell .inbox-shell {
-    height: calc(100dvh - var(--topbar-height) - 200px);
-    min-height: 460px;
+@media (min-width: 721px) {
+    .app-shell .inbox-shell {
+        height: calc(100dvh - var(--topbar-height) - 200px);
+        min-height: 460px;
+    }
+}
+
+@media (max-width: 720px) {
+    .app-shell .inbox-shell {
+        height: calc(100dvh - 210px);
+        min-height: 420px;
+    }
+}
+
+@media (max-width: 640px) {
+    .app-shell .inbox-shell.has-thread {
+        height: calc(100dvh - var(--topbar-height) - 108px - env(safe-area-inset-bottom));
+        min-height: 0;
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -1538,8 +1577,13 @@ kbd {
         box-shadow: 0 16px 44px rgba(0, 0, 0, 0.6);
     }
 
-    .nav-rail-head,
-    .nav-rail-foot { display: none; }
+    .nav-rail-head { display: none; }
+
+    .nav-rail-foot {
+        display: flex;
+        flex-direction: row;
+        gap: 4px;
+    }
 
     .app-shell > .navbar .navbar-item {
         padding: 0 15px;

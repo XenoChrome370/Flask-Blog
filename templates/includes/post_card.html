@@ -80,7 +80,7 @@
             <form action="{% url 'like_message' pk=msg.pk %}" method="post" data-ajax-action="like">
                 {% csrf_token %}
                 {% include 'next_field.html' %}
-                <button type="submit" class="btn btn-sm like-btn {% if msg.is_liked %}btn-success{% else %}btn-outline-success{% endif %}" aria-pressed="{% if msg.is_liked %}true{% else %}false{% endif %}" aria-label="Like post">
+                <button type="submit" class="btn btn-sm like-btn {% if msg.is_liked %}btn-success{% else %}btn-outline-success{% endif %}" aria-pressed="{% if msg.is_liked %}true{% else %}false{% endif %}" aria-label="{% if msg.is_liked %}Unlike post{% else %}Like post{% endif %}">
                     <i class="fas fa-heart" aria-hidden="true"></i>
                     <span class="like-count">{{ msg.likes_count }}</span>
                 </button>
@@ -160,6 +160,7 @@
             {% include 'next_field.html' %}
             <input type="hidden" name="parent_id" value="" data-reply-parent>
             <p class="replying-to-label" data-replying-label hidden></p>
+            <button type="button" class="btn btn-ghost btn-sm" data-reply-cancel hidden>Cancel reply</button>
             <div class="input-group">
                 <label class="sr-only" for="reply-{{ msg.pk }}">Write a reply to {{ msg.author.username }}</label>
                 <textarea id="reply-{{ msg.pk }}" name="text" rows="1" maxlength="{{ reply_max_length }}" placeholder="Write a reply..."></textarea>

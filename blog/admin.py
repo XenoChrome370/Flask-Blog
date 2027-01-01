@@ -1,6 +1,5 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
-
 from django.utils import timezone
 
 from .models import (
@@ -54,6 +53,13 @@ class UserAdmin(DjangoUserAdmin):
         ('Profile', {'fields': ('bio', 'profile_picture', 'banned')}),
     )
     autocomplete_fields = ('following', 'favorite_messages', 'pinned_message')
+
+    def save_model(self, request, obj, form, change):
+        if obj.email:
+            obj.email = obj.email.strip().lower()
+        if obj.is_superuser:
+            obj.banned = False
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(Hashtag)

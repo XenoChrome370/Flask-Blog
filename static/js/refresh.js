@@ -158,6 +158,8 @@
                 if (actionType === 'like') {
                     var liked = !!data.liked;
                     button.setAttribute('aria-pressed', liked ? 'true' : 'false');
+                    var likeKind = button.classList.contains('reply-like-btn') ? 'reply' : 'post';
+                    button.setAttribute('aria-label', (liked ? 'Unlike ' : 'Like ') + likeKind);
                     var count = button.querySelector('.like-count');
                     if (count && typeof data.likes_count === 'number') {
                         count.textContent = data.likes_count;

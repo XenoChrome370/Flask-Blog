@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Share post | Message Board{% endblock %}
 
@@ -24,15 +25,15 @@
         <input type="hidden" name="next" value="{{ back_url }}">
         <div class="field">
             <label for="share-receiver">Send to</label>
-            <select name="receiver" id="share-receiver" required>
-                <option value="">Choose a person</option>
-                {% for user in community_users %}
-                    <option value="{{ user.username }}" {% if form.receiver.value == user.username %}selected{% endif %}>{{ user.username }}</option>
-                {% endfor %}
-            </select>
+            <input type="text" name="receiver" id="share-receiver" required value="{{ form.receiver.value|default:'' }}" placeholder="Type a username" autocomplete="off" data-user-search="share">
+            <div id="shareReceiverResults" class="mention-list" role="listbox" aria-label="People you can share with" hidden></div>
         </div>
         {% include 'includes/field.html' with field=form.text %}
         <button type="submit" class="btn btn-primary">Share post</button>
     </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/user_search.js' %}"></script>
 {% endblock %}

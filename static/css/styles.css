@@ -634,10 +634,6 @@ small {
 }
 
 /* File pickers */
-.file-input-wrapper {
-    position: relative;
-}
-
 .file-picker {
     position: relative;
     display: inline-flex;
@@ -669,6 +665,11 @@ small {
     width: 100%;
     height: 100%;
     cursor: pointer;
+}
+
+.file-picker:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 /* Standard file inputs (outside .file-picker) */
@@ -798,51 +799,6 @@ input[type="file"]::file-selector-button:hover {
 /* --------------------------------------------------------------------------
    Home: toolbar / search / composer
    -------------------------------------------------------------------------- */
-
-.search-box {
-    padding: 10px;
-    margin-bottom: 16px;
-}
-
-.search-input-wrap {
-    position: relative;
-}
-
-.search-input-wrap .search-icon {
-    position: absolute;
-    left: 14px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-faint);
-    font-size: 0.9rem;
-    pointer-events: none;
-}
-
-.search-input-wrap input {
-    padding-left: 40px;
-    padding-right: 46px;
-}
-
-.search-clear {
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 34px;
-    height: 34px;
-    display: inline-grid;
-    place-items: center;
-    border: none;
-    border-radius: 9px;
-    background: transparent;
-    color: var(--text-muted);
-    transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.search-clear:hover {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.07);
-}
 
 .composer {
     position: relative;
@@ -1158,9 +1114,7 @@ input[type="file"]::file-selector-button:hover {
     font-size: 0.78rem;
 }
 
-.favorite-btn,
-.delete-btn,
-.edit-btn {
+.favorite-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1175,8 +1129,7 @@ input[type="file"]::file-selector-button:hover {
     transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.favorite-btn:hover,
-.edit-btn:hover {
+.favorite-btn:hover {
     color: var(--accent);
     border-color: rgba(230, 193, 90, 0.4);
     background: var(--accent-soft);
@@ -1186,12 +1139,6 @@ input[type="file"]::file-selector-button:hover {
     color: var(--warning);
     border-color: rgba(251, 191, 36, 0.35);
     background: var(--warning-soft);
-}
-
-.delete-btn:hover {
-    color: var(--danger);
-    border-color: rgba(248, 113, 113, 0.35);
-    background: var(--danger-soft);
 }
 
 /* Replies */
@@ -1484,16 +1431,6 @@ input[type="file"]::file-selector-button:hover {
 .my-messages-section { margin-top: 8px; }
 
 .messages-list { display: flex; flex-direction: column; }
-
-.message-content { min-width: 0; }
-
-.message-text {
-    display: block;
-    margin-top: 4px;
-    color: var(--text);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-}
 
 /* --------------------------------------------------------------------------
    Users directory
@@ -2076,14 +2013,6 @@ body.has-nav .page-inbox {
     gap: 16px;
 }
 
-.edit-info h3 { margin-bottom: 12px; }
-
-.edit-info p {
-    margin-bottom: 6px;
-    color: var(--text-muted);
-    font-size: 0.9rem;
-}
-
 /* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
@@ -2180,8 +2109,6 @@ body.has-nav .page-inbox {
     .icon-btn,
     .btn-sm,
     .favorite-btn,
-    .edit-btn,
-    .delete-btn,
     .reply-form .btn,
     .thread-attach,
     .thread-send,
@@ -2217,8 +2144,6 @@ body.has-nav .page-inbox {
 /* --------------------------------------------------------------------------
    Shared components & additions
    -------------------------------------------------------------------------- */
-
-[hidden] { display: none !important; }
 
 .search-bar {
     display: flex;

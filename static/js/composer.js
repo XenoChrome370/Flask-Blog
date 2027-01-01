@@ -9,18 +9,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    const hideFromSearch = document.getElementById('hideFromSearch');
-    const hideFromSelect = document.getElementById('hiddenFrom');
-    if (hideFromSearch && hideFromSelect) {
-        hideFromSearch.addEventListener('input', function () {
-            const searchTerm = this.value.toLowerCase().trim();
-            hideFromSelect.querySelectorAll('option').forEach(function (option) {
-                const matches = option.textContent.toLowerCase().includes(searchTerm);
-                option.style.display = matches ? '' : 'none';
-            });
-        });
-    }
-
     const messageForm = document.getElementById('messageForm');
     const messageInput = messageForm ? messageForm.querySelector('textarea[name="text"]') : null;
     const mentionList = document.getElementById('mentionList');
@@ -48,11 +36,14 @@ document.addEventListener('DOMContentLoaded', function () {
         activeIndex = ((index % items.length) + items.length) % items.length;
         items[activeIndex].classList.add('active');
         items[activeIndex].setAttribute('aria-selected', 'true');
+        if (items[activeIndex].id) messageInput.setAttribute('aria-activedescendant', items[activeIndex].id);
         items[activeIndex].scrollIntoView({ block: 'nearest' });
     }
 
     function closeMentions() {
         mentionList.hidden = true;
+        messageInput.setAttribute('aria-expanded', 'false');
+        messageInput.removeAttribute('aria-activedescendant');
         activeIndex = -1;
         tokenRange = null;
         mentionList.querySelectorAll('.mentionItem').forEach(function (item) {
@@ -71,6 +62,20 @@ document.addEventListener('DOMContentLoaded', function () {
         return { start: start, end: pos, query: match[1].toLowerCase() };
     }
 
+    function renderMentionItems(users) {
+        mentionList.replaceChildren();
+        users.forEach(function (user) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'mentionItem';
+            button.dataset.username = user.username;
+            button.setAttribute('role', 'option');
+            button.id = 'mention-option-' + user.username;
+            button.textContent = user.username;
+            mentionList.appendChild(button);
+        });
+    }
+
     function updateMentionSuggestions() {
         const found = findMentionAtCursor();
         if (!found) {
@@ -78,19 +83,24 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         tokenRange = { start: found.start, end: found.end };
-        let visibleCount = 0;
-        mentionList.querySelectorAll('.mentionItem').forEach(function (item) {
-            const username = (item.dataset.username || '').toLowerCase();
-            const matches = username.includes(found.query);
-            item.hidden = !matches;
-            if (matches) visibleCount += 1;
-        });
-        if (!visibleCount) {
+        const search = window.MessageBoardUserSearch;
+        if (!search) {
             closeMentions();
             return;
         }
-        mentionList.hidden = false;
-        setActiveItem(0);
+        search.fetchUsers(found.query, 8).then(function (users) {
+            if (!tokenRange) return;
+            renderMentionItems(users);
+            if (!users.length) {
+                closeMentions();
+                return;
+            }
+            mentionList.hidden = false;
+            messageInput.setAttribute('aria-expanded', 'true');
+            setActiveItem(0);
+        }).catch(function () {
+            closeMentions();
+        });
     }
 
     function applyMention(username) {

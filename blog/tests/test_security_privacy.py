@@ -2,7 +2,7 @@ from django.conf import settings
 from django.test import Client, override_settings
 from django.urls import reverse
 
-from blog.helpers import extract_mention_usernames, format_post_text, safe_back_url, visible_messages_for
+from blog.helpers import extract_mention_usernames, format_post_text, safe_back_url
 from blog.models import Block, Message, MessageImage, PrivateMessage, PrivateMessageImage, Reply, ReplyImage
 from blog.templatetags.blog_extras import post_text as template_post_text
 
@@ -90,7 +90,7 @@ class SecurityAndPrivacyTests(BaseTestCase):
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_banned_user_middleware_logs_out_and_hides_content(self):
-        post = Message.objects.create(author=self.alice, text='alice post visible until ban')
+        Message.objects.create(author=self.alice, text='alice post visible until ban')
         self.client.force_login(self.alice)
         self.assertEqual(self.client.get('/').status_code, 200)
         self.create_user('other')

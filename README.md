@@ -16,7 +16,7 @@ A Django social community application with user accounts, posts, image attachmen
 - **Blocks:** blocking removes follow relationships in both directions, prevents follows and private messages, and hides posts between the two accounts. Manage or unblock accounts from **My Profile → Blocked users** or a user's profile.
 - **Mutes:** muting hides that person's posts from Home, Following, hashtag pages, search, and favorites, and hides their notifications. Profiles, follows, and private messages stay available. Manage mutes from a profile or **My Profile → Muted users**.
 - **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` / `around_id` cursors, in-thread search (`q`), inbox-wide message search, conversation pin/mute, shared-post cards, read receipts (`receipt_ids` / `read_at`), and edit/delete of your own messages (soft-deleted records stay in the thread). Also: `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps. Muting a conversation keeps the thread in the inbox and leaves it out of the nav unread badge.
-- **Admin:** Django admin for users, posts, replies, hashtags, blocks, private messages, notifications, and reports, using searchable `autocomplete_fields` instead of full-table dropdowns.
+- **Admin:** Django admin for users, posts, replies, hashtags, blocks, mutes, conversation pins/mutes, private messages, notifications, and reports, using searchable `autocomplete_fields` instead of full-table dropdowns.
 - **Self-contained frontend:** Inter and Space Grotesk variable fonts and Font Awesome Free are served locally (no Google Fonts or CDN requests, includes license files).
 
 ## Requirements
@@ -43,25 +43,31 @@ A Django social community application with user accounts, posts, image attachmen
 2. If you used standard `venv` (or an activated `.venv`), install dependencies:
 
    ```bash
-   pip install -r requirements.txt
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+   This checkout's existing `.venv` was created with `uv` and may not include `pip`. In that case:
+
+   ```bash
+   uv pip install --python .venv/bin/python -r requirements.txt
    ```
 
 3. Apply database migrations:
 
    ```bash
-   python manage.py migrate
+   .venv/bin/python manage.py migrate
    ```
 
 4. Create an admin account (optional, for `/admin/`):
 
    ```bash
-   python manage.py createsuperuser
+   .venv/bin/python manage.py createsuperuser
    ```
 
 5. Run the development server:
 
    ```bash
-   python manage.py runserver 8000
+   .venv/bin/python manage.py runserver 8000
    ```
 
    Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
@@ -71,9 +77,10 @@ A ready-to-use `.venv` (Python 3.13) is already present in this working director
 ## Running Checks and Tests
 
 ```bash
-python manage.py check                   # Django system checks + recursive compilation of all templates
-python manage.py makemigrations --check  # Verify no model changes are missing migrations
-python manage.py test                    # Automated test suite (isolated test DB and temp media)
+.venv/bin/python manage.py check                   # Django system checks + recursive compilation of all templates
+.venv/bin/python manage.py makemigrations --check  # Verify no model changes are missing migrations
+.venv/bin/python manage.py test                    # Automated test suite (isolated test DB and temp media)
+.venv/bin/ruff check .                             # Lint, after installing requirements-dev.txt
 ```
 
 `python manage.py test` runs against Django's isolated test database and temporary upload directories; your local `db.sqlite3` and `media/` files are not touched.
@@ -111,6 +118,7 @@ Configured in `config/settings.py`:
 | `SESSION_COOKIE_SECURE` / `CSRF_COOKIE_SECURE` | `true` when `DEBUG=0` | Secure cookies in production. |
 | `SECURE_HSTS_SECONDS` | `0` | Set to e.g. `31536000` once HTTPS is confirmed to enable HSTS (includes subdomains). |
 | `TRUST_PROXY_SSL_HEADER` | `false` | Set `1` behind a TLS-terminating reverse proxy to trust `X-Forwarded-Proto`. |
+| `TRUST_PROXY_CLIENT_IP` | `false` | Set `1` only behind a trusted proxy that sets `X-Forwarded-For`, so rate limits key on the real client IP. |
 
 ### Password Reset Email in Local Development
 
@@ -135,6 +143,8 @@ Lightweight rate limits use Django's cache framework and return HTTP `429` with 
 - Authenticated limits are keyed by IP and user id so one account cannot exhaust another account's bucket on the same IP.
 
 The default `LocMemCache` is per-process and resets on restart; use a shared cache backend (such as Redis) when running multiple production worker processes.
+
+Rate-limit keys use `REMOTE_ADDR` by default. Set `TRUST_PROXY_CLIENT_IP=1` only behind a trusted reverse proxy that overwrites `X-Forwarded-For`. Do not enable it on a directly exposed server.
 
 ## App Routes
 
@@ -165,18 +175,20 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 - `/inbox/<username>/pin/` `/unpin/` `/mute/` `/unmute/` — `POST` conversation pin and mute toggles
 - `/api/private-messages/` — JSON private message API (see below)
 - `/api/private-messages/<id>/` — `PATCH` edit or `DELETE` soft-delete one of your own private messages
+- `/api/conversations/` — JSON inbox summary used to refresh conversation rows and the Messages badge
+- `/api/users/?q=` — JSON username search for mentions, hide-from, new chat, and share
 - `/admin/` — Django admin
 - Unknown URLs render a custom 404 page with recovery links and a small **Lost Dispatch** browser game
 
 ### Private Message JSON API
 
-Requires an authenticated session (returns `401` JSON otherwise; CSRF header `X-CSRFToken` required on `POST`, `PATCH`, and `DELETE`). Blocked conversations return `403`.
+Requires an authenticated session (returns `401` JSON otherwise; CSRF header `X-CSRFToken` required on `POST`, `PATCH`, and `DELETE`). Blocked conversations return `403`. Banned sessions calling `/api/` also receive JSON `401` instead of an HTML login redirect. JSON `message` values must be strings.
 
 Each message object is `{id, sender, receiver, message, images, read, read_at, edited_at, deleted, created_at, shared_post}`. Datetimes are ISO-8601 strings or `null`. `shared_post` is `null` unless the message shares a post: `{id, available: true, author, text, url}` when the viewer can still see that post, or `{id, available: false}` otherwise. A deleted message keeps its row so thread order and read state survive: `deleted: true`, `message: ""`, `images: []`, `edited_at: null`, `shared_post: null`.
 
 - `GET /api/private-messages/?with=<username>` returns the latest page of messages in ascending order:
   `{"results": [...], "has_more": true|false, "receipts": []}`.
-  - Optional `since_id=<id>`: returns messages with `id > since_id` (ascending, up to `PM_PAGE_SIZE` per call) for live polling. Set `has_more` response polling continues quickly to drain backlog.
+  - Optional `since_id=<id>`: returns messages with `id > since_id` (ascending, up to `PM_PAGE_SIZE` per call) for live polling. When `has_more` is true, the client keeps polling to drain the backlog.
   - Optional `before_id=<id>`: returns messages with `id < before_id` (ascending page of older history) for `Load older`. Cannot be combined with `since_id`; invalid cursors return `400`.
   - Optional `q=<term>`: in-thread search. Case-insensitive substring match on non-deleted message text, newest first (`-id`), up to `PM_PAGE_SIZE`. Response `{results, has_more, receipts}`. Empty/whitespace or terms longer than 100 characters return `400`. Cannot be combined with `since_id`, `before_id`, or `around_id`. Does not mark the thread read.
   - Optional `around_id=<id>`: returns an ascending window of up to `PM_PAGE_SIZE` messages that includes the target, roughly half older and half newer. Response adds `has_older` and `has_newer`; `has_more` equals `has_older`. Invalid ids return `400`; a target that is not in this thread returns `404 {"error":"message not found"}`. Cannot be combined with `since_id`, `before_id`, or `q`. Does not mark the thread read.
@@ -223,7 +235,9 @@ SQLite (`db.sqlite3`) stores users, profiles, bans, follow graph, blocks, mutes,
 ## Project Structure
 
 - `config/` — Django settings, root URLs, WSGI/ASGI entry points
-- `blog/` — Models, views, forms, helpers, image uploads, rate limiting, middleware/CSP, custom checks, admin, migrations, tests (`blog/tests/`)
+- `blog/` — Models, forms, image uploads, rate limiting, middleware/CSP, custom checks, admin, migrations, tests (`blog/tests/`)
+- `blog/views/` — Request handlers split into auth, posts, social, inbox, and media modules
+- `blog/helpers/` — Text, visibility, notifications, messaging, and media-access helpers
 - `templates/` — Server-rendered templates and reusable partials (`templates/includes/`)
 - `static/` — CSS design system, JS modules, self-hosted fonts and Font Awesome, real PNG/ICO icons
 

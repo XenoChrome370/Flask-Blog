@@ -33,11 +33,11 @@
         {% endif %}
     </a>
     <div class="nav-rail-foot">
-        <a href="{% url 'favorites' %}" class="nav-secondary {% if request.resolver_match.url_name == 'favorites' %}active{% endif %}">
+        <a href="{% url 'favorites' %}" class="nav-secondary {% if request.resolver_match.url_name == 'favorites' %}active{% endif %}" {% if request.resolver_match.url_name == 'favorites' %}aria-current="page"{% endif %}>
             <i class="far fa-star" aria-hidden="true"></i>
             <span>Saved</span>
         </a>
-        <a href="{% url 'about' %}" class="nav-secondary {% if request.resolver_match.url_name == 'about' %}active{% endif %}">
+        <a href="{% url 'about' %}" class="nav-secondary {% if request.resolver_match.url_name == 'about' %}active{% endif %}" {% if request.resolver_match.url_name == 'about' %}aria-current="page"{% endif %}>
             <i class="fas fa-circle-info" aria-hidden="true"></i>
             <span>About</span>
         </a>

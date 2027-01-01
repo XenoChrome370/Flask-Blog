@@ -26,7 +26,7 @@
             <form action="{% url 'like_reply' pk=reply.pk %}" method="post" data-ajax-action="like">
                 {% csrf_token %}
                 {% include 'next_field.html' %}
-                <button type="submit" class="reply-like-btn {% if reply.is_liked %}liked{% endif %}" aria-pressed="{% if reply.is_liked %}true{% else %}false{% endif %}" aria-label="Like reply">
+                <button type="submit" class="reply-like-btn {% if reply.is_liked %}liked{% endif %}" aria-pressed="{% if reply.is_liked %}true{% else %}false{% endif %}" aria-label="{% if reply.is_liked %}Unlike reply{% else %}Like reply{% endif %}">
                     <i class="{% if reply.is_liked %}fas{% else %}far{% endif %} fa-heart" aria-hidden="true"></i>
                     <span class="like-count">{{ reply.likes_count|default:0 }}</span>
                 </button>

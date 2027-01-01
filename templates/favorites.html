@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load blog_extras %}
+{% load static blog_extras %}
 
 {% block title %}Favorites | Message Board{% endblock %}
 
@@ -36,4 +36,8 @@
 </section>
 
 {% include 'includes/pagination.html' %}
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/replies.js' %}"></script>
 {% endblock %}

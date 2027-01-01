@@ -25,7 +25,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    if (userSearchInput && userList) {
+    if (userSearchInput && userList && !userList.getAttribute('data-user-search-url')) {
         userSearchInput.addEventListener('input', function () {
             const searchTerm = this.value.toLowerCase().trim();
             userList.querySelectorAll('.new-chat-user').forEach(function (item) {

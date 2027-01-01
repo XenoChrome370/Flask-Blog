@@ -15,12 +15,6 @@ EXPECTED_FORMATS = {
 }
 
 
-def allowed_file(filename):
-    if not filename or '.' not in filename:
-        return False
-    return filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
-
-
 def _stored_image_name(ext):
     return f'{uuid.uuid4().hex}{ext}'
 

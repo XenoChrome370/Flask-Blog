@@ -19,7 +19,6 @@ from .constants import (
 )
 from .helpers import (
     active_community_users,
-    is_blocked_between,
     message_validation_error,
     normalize_newlines,
 )
@@ -227,12 +226,28 @@ class BaseMessageForm(forms.Form):
         label='Hide from',
         widget=forms.SelectMultiple(attrs={'size': 5}),
     )
+    hidden_from_usernames = forms.CharField(required=False, widget=forms.HiddenInput())
     images = MultipleImageField(label='Images')
 
     def __init__(self, *args, user=None, **kwargs):
         self.user = user
         super().__init__(*args, **kwargs)
         self.fields['hidden_from'].queryset = active_community_users(user)
+
+    def clean(self):
+        cleaned = super().clean()
+        selected = list(cleaned.get('hidden_from') or [])
+        raw = (cleaned.get('hidden_from_usernames') or self.data.get('hidden_from_usernames') or '').strip()
+        if raw:
+            names = [part.strip().lstrip('@') for part in raw.replace(',', ' ').split() if part.strip()]
+            extra = list(active_community_users(self.user).filter(username__in=names))
+            selected_ids = {user.pk for user in selected}
+            for user in extra:
+                if user.pk not in selected_ids:
+                    selected.append(user)
+                    selected_ids.add(user.pk)
+        cleaned['hidden_from'] = selected
+        return cleaned
 
     def clean_text(self):
         text = normalize_newlines(self.cleaned_data.get('text', '')).strip()
@@ -356,23 +371,16 @@ class SharePostForm(forms.Form):
 
     def clean_receiver(self):
         username = (self.cleaned_data.get('receiver') or '').strip()
-        if not username:
-            raise forms.ValidationError('User not found.')
-        if self.user and username == self.user.username:
+        from .helpers import message_is_visible, resolve_message_receiver
+        receiver, error, _status = resolve_message_receiver(self.user, username)
+        if error == 'cannot send message to yourself':
             raise forms.ValidationError('You cannot send a message to yourself!')
-        receiver = User.objects.filter(
-            username=username,
-            is_active=True,
-            banned=False,
-        ).first()
-        if receiver is None:
-            raise forms.ValidationError('User not found.')
-        if self.user and is_blocked_between(self.user, receiver):
+        if error == 'cannot message this user':
             raise forms.ValidationError('You cannot message this user.')
-        if self.post is not None:
-            from .helpers import visible_messages_for
-            if not visible_messages_for(receiver).filter(pk=self.post.pk).exists():
-                raise forms.ValidationError('That user cannot see this post.')
+        if error:
+            raise forms.ValidationError('User not found.')
+        if self.post is not None and not message_is_visible(receiver, self.post.pk):
+            raise forms.ValidationError('That user cannot see this post.')
         return receiver
 
     def clean_text(self):
@@ -420,19 +428,14 @@ class PrivateMessageForm(forms.Form):
 
     def clean_receiver(self):
         username = (self.cleaned_data.get('receiver') or '').strip()
-        if not username:
-            raise forms.ValidationError('User not found.')
-        if self.user and username == self.user.username:
+        from .helpers import resolve_message_receiver
+        receiver, error, _status = resolve_message_receiver(self.user, username)
+        if error == 'cannot send message to yourself':
             raise forms.ValidationError('You cannot send a message to yourself!')
-        receiver = User.objects.filter(
-            username=username,
-            is_active=True,
-            banned=False,
-        ).first()
-        if receiver is None:
-            raise forms.ValidationError('User not found.')
-        if self.user and is_blocked_between(self.user, receiver):
+        if error == 'cannot message this user':
             raise forms.ValidationError('You cannot message this user.')
+        if error:
+            raise forms.ValidationError('User not found.')
         return receiver
 
     def clean_text(self):

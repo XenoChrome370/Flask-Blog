@@ -83,28 +83,7 @@
         </form>
     </section>
 
-    <section class="panel card profile-post-section">
-        <h3><i class="fas fa-paper-plane" aria-hidden="true"></i> Post a Message</h3>
-        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" class="form-stack" id="messageForm">
-            {% csrf_token %}
-            {% include 'next_field.html' %}
-            <div class="field">
-                <label for="profile-message">Message</label>
-                <textarea name="text" id="profile-message" maxlength="{{ message_max_length }}" required placeholder="Share something..."></textarea>
-            </div>
-            <div id="mentionList" class="mention-list" role="listbox" aria-label="Mention suggestions" hidden>
-                {% for user in community_users %}
-                    <button type="button" class="mentionItem" data-username="{{ user.username }}" role="option">{{ user.username }}</button>
-                {% endfor %}
-            </div>
-            <div class="field">
-                <label for="profile-images">Add images (optional)</label>
-                <input type="file" name="images" id="profile-images" accept="image/png,image/jpeg,image/gif" multiple>
-                <small class="field-hint">Up to {{ max_images_per_post }} images, {{ max_image_size_mb }} MB each.</small>
-            </div>
-            <button type="submit" class="btn btn-primary">Post Message</button>
-        </form>
-    </section>
+    {% include 'includes/composer.html' with composer_heading="Post a Message" composer_placeholder="Share something..." composer_section_class="profile-post-section" show_hide_from=True %}
 </div>
 
 {% if blocked_users %}
@@ -178,5 +157,8 @@
 {% endblock %}
 
 {% block scripts %}
+    <script src="{% static 'js/replies.js' %}"></script>
+    <script src="{% static 'js/composer_draft.js' %}"></script>
+    <script src="{% static 'js/user_search.js' %}"></script>
     <script src="{% static 'js/composer.js' %}"></script>
 {% endblock %}

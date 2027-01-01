@@ -3,7 +3,7 @@ import logging
 from django.contrib.auth.models import AbstractUser
 from django.db import models, transaction
 from django.db.models import Q
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, pre_save
 from django.dispatch import receiver
 
 from .constants import (
@@ -38,8 +38,8 @@ def _schedule_field_file_delete(field):
 
 class User(AbstractUser):
     bio = models.TextField(blank=True, default='', max_length=BIO_MAX_LENGTH)
-    profile_picture = models.ImageField(upload_to='profiles/', blank=True)
-    banned = models.BooleanField(default=False)
+    profile_picture = models.ImageField(upload_to='profiles/', blank=True, db_index=True)
+    banned = models.BooleanField(default=False, db_index=True)
     following = models.ManyToManyField(
         'self',
         symmetrical=False,
@@ -150,7 +150,7 @@ class MessageImage(models.Model):
         on_delete=models.CASCADE,
         related_name='images',
     )
-    image = models.ImageField(upload_to='messages/')
+    image = models.ImageField(upload_to='messages/', db_index=True)
 
     class Meta:
         ordering = ['id']
@@ -209,7 +209,7 @@ class ReplyImage(models.Model):
         on_delete=models.CASCADE,
         related_name='images',
     )
-    image = models.ImageField(upload_to='replies/')
+    image = models.ImageField(upload_to='replies/', db_index=True)
 
     class Meta:
         ordering = ['id']
@@ -261,7 +261,7 @@ class PrivateMessageImage(models.Model):
         on_delete=models.CASCADE,
         related_name='images',
     )
-    image = models.ImageField(upload_to='private_messages/')
+    image = models.ImageField(upload_to='private_messages/', db_index=True)
 
     class Meta:
         ordering = ['id']
@@ -498,6 +498,20 @@ class ConversationPin(models.Model):
 
     def __str__(self):
         return f'{self.user.username} pinned chat with {self.other.username}'
+
+
+@receiver(pre_save, sender=User)
+def delete_replaced_profile_picture(sender, instance, **kwargs):
+    if not instance.pk:
+        return
+    try:
+        previous = User.objects.get(pk=instance.pk)
+    except User.DoesNotExist:
+        return
+    old_name = previous.profile_picture.name if previous.profile_picture else ''
+    new_name = instance.profile_picture.name if instance.profile_picture else ''
+    if old_name and old_name != new_name:
+        schedule_file_deletion(previous.profile_picture.storage, old_name)
 
 
 @receiver(post_delete, sender=User)

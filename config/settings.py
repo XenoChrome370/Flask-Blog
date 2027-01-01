@@ -51,6 +51,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'blog.middleware.RequestCacheMiddleware',
     'blog.middleware.BannedUserMiddleware',
     'blog.middleware.ContentSecurityPolicyMiddleware',
 ]
@@ -139,6 +140,8 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = SECURE_HSTS_SECONDS > 0
     if _env_bool('TRUST_PROXY_SSL_HEADER', False):
         SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+TRUST_PROXY_CLIENT_IP = _env_bool('TRUST_PROXY_CLIENT_IP', False)
 
 CACHES = {
     'default': {

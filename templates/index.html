@@ -45,62 +45,7 @@
         </a>
     </nav>
 
-    <section class="composer card" id="composer" aria-labelledby="composerTitle" data-composer>
-        <div class="composer-head">
-            <div class="post-avatar-placeholder" aria-hidden="true">{{ request.user.username|slice:":1"|upper }}</div>
-            <div>
-                <h2 id="composerTitle">Post a message</h2>
-                <p>Use <strong>@username</strong> to mention someone and <strong>#tag</strong> for hashtags.</p>
-            </div>
-        </div>
-
-        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" id="messageForm" data-max-images="{{ max_images_per_post }}">
-            {% csrf_token %}
-            {% include 'next_field.html' %}
-            <label class="sr-only" for="messageInput">Message</label>
-            <textarea id="messageInput" name="text" maxlength="{{ message_max_length }}" required placeholder="What's on your mind?">{{ message_form.text.value|default:'' }}</textarea>
-            <div class="composer-meta">
-                <small class="field-hint"><i class="fas fa-keyboard" aria-hidden="true"></i> Enter for a new line · Ctrl/Cmd+Enter posts</small>
-                <span class="char-counter" id="charCounter" aria-live="off"><span id="charCount">0</span> / {{ message_max_length }}</span>
-            </div>
-
-            <div id="imagePreview" class="image-preview" hidden aria-live="polite"></div>
-
-            <div class="composer-actions">
-                <div class="composer-tools">
-                    <label class="file-picker" for="images">
-                        <i class="fas fa-image" aria-hidden="true"></i>
-                        <span>Add images</span>
-                        <input type="file" id="images" name="images" accept="image/png,image/jpeg,image/gif" multiple>
-                    </label>
-                    <button type="button" id="toggleAdvancedSettings" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="advancedSettings">
-                        <i class="fas fa-sliders" aria-hidden="true"></i> Advanced settings
-                    </button>
-                </div>
-                <button type="submit" class="btn btn-primary">
-                    <i class="fas fa-paper-plane" aria-hidden="true"></i> Post
-                </button>
-            </div>
-            <small class="field-hint composer-drop-hint">Drag &amp; drop images onto the composer · up to {{ max_images_per_post }} images, PNG/JPG/GIF, {{ max_image_size_mb }} MB each. Images are resized and stripped of location metadata.</small>
-
-            <div id="advancedSettings" class="advanced-panel" hidden>
-                <label for="hiddenFrom"><strong>Hide from (optional)</strong></label>
-                <input type="search" id="hideFromSearch" placeholder="Search users..." aria-label="Search users to hide from">
-                <select name="hidden_from" id="hiddenFrom" multiple size="5" aria-label="Users to hide this post from">
-                    {% for user in community_users %}
-                        <option value="{{ user.pk }}">{{ user.username }}</option>
-                    {% endfor %}
-                </select>
-                <small class="field-hint">Hold Ctrl/Cmd to select multiple people who shouldn't see this post.</small>
-            </div>
-
-            <div id="mentionList" class="mention-list" role="listbox" aria-label="Mention suggestions" hidden>
-                {% for user in community_users %}
-                    <button type="button" class="mentionItem" data-username="{{ user.username }}" role="option">{{ user.username }}</button>
-                {% endfor %}
-            </div>
-        </form>
-    </section>
+    {% include 'includes/composer.html' with show_hide_from=True %}
 
     <div class="section-head">
         <h2 id="feedTitle">{% if q %}Search results for “{{ q }}”{% elif feed_filter == 'following' %}Following feed{% else %}Latest posts{% endif %}</h2>
@@ -218,5 +163,8 @@
 {% endblock %}
 
 {% block scripts %}
+    <script src="{% static 'js/replies.js' %}"></script>
+    <script src="{% static 'js/composer_draft.js' %}"></script>
+    <script src="{% static 'js/user_search.js' %}"></script>
     <script src="{% static 'js/composer.js' %}"></script>
 {% endblock %}
