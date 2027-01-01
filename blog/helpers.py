@@ -2,7 +2,7 @@ import re
 from urllib.parse import urlsplit
 
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Q, Subquery, Value
+from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -12,7 +12,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 
 from .constants import HASHTAG_PATTERN, MENTION_PATTERN
-from .models import Block, Hashtag, Message, PrivateMessage, User
+from .models import Block, Hashtag, Message, Notification, PrivateMessage, Reply, User
 
 BAD_WORDS = [
     'arse', 'arsehead', 'arsehole', 'ass', 'asshole', 'bastard', 'bitch',
@@ -64,17 +64,100 @@ def extract_mention_usernames(text):
     return list(dict.fromkeys(match.group(1) for match in _MENTION_RE.finditer(text or '')))
 
 
-def sync_message_tags_and_mentions(message):
-    tag_names = extract_hashtags(message.text)
-    tags = [Hashtag.objects.get_or_create(name=name)[0] for name in tag_names]
-    message.hashtags.set(tags)
-    usernames = extract_mention_usernames(message.text)
-    users = User.objects.filter(
+def _mentioned_users_for(text):
+    usernames = extract_mention_usernames(text)
+    return User.objects.filter(
         username__in=usernames,
         is_active=True,
         banned=False,
     )
-    message.mentions.set(users)
+
+
+def _hashtags_for(text):
+    tag_names = extract_hashtags(text)
+    return [Hashtag.objects.get_or_create(name=name)[0] for name in tag_names]
+
+
+def sync_message_tags_and_mentions(message):
+    message.hashtags.set(_hashtags_for(message.text))
+    message.mentions.set(_mentioned_users_for(message.text))
+
+
+def sync_reply_tags_and_mentions(reply):
+    reply.hashtags.set(_hashtags_for(reply.text))
+    reply.mentions.set(_mentioned_users_for(reply.text))
+
+
+def cleanup_unused_hashtags():
+    Hashtag.objects.filter(messages__isnull=True, replies__isnull=True).delete()
+
+
+def can_notify(recipient, actor, message=None):
+    if not recipient or not actor or recipient.pk == actor.pk:
+        return False
+    if recipient.banned or not recipient.is_active or actor.banned or not actor.is_active:
+        return False
+    if is_blocked_between(recipient, actor):
+        return False
+    if message is not None:
+        if message.author.banned or not message.author.is_active:
+            return False
+        if message.hidden_from.filter(pk=recipient.pk).exists():
+            return False
+        if is_blocked_between(recipient, message.author):
+            return False
+    return True
+
+
+def notify(*, recipient, actor, kind, message=None, reply=None):
+    if not can_notify(recipient, actor, message=message):
+        return None
+    return Notification.objects.create(
+        recipient=recipient,
+        actor=actor,
+        kind=kind,
+        message=message,
+        reply=reply,
+    )
+
+
+def notify_post_mentions(message, previous_ids=None):
+    previous_ids = set(previous_ids or [])
+    for user in message.mentions.exclude(pk__in=previous_ids):
+        notify(
+            recipient=user,
+            actor=message.author,
+            kind=Notification.KIND_MENTION,
+            message=message,
+        )
+
+
+def notify_reply_activity(reply, previous_mention_ids=None, notify_author=True):
+    previous_mention_ids = set(previous_mention_ids or [])
+    post = reply.message
+    if notify_author:
+        notify(
+            recipient=post.author,
+            actor=reply.author,
+            kind=Notification.KIND_REPLY,
+            message=post,
+            reply=reply,
+        )
+    for user in reply.mentions.exclude(pk__in=previous_mention_ids):
+        notify(
+            recipient=user,
+            actor=reply.author,
+            kind=Notification.KIND_MENTION,
+            message=post,
+            reply=reply,
+        )
+
+
+def clear_notifications(*, recipient, actor, kind, message=None):
+    queryset = Notification.objects.filter(recipient=recipient, actor=actor, kind=kind)
+    if message is not None:
+        queryset = queryset.filter(message=message)
+    queryset.delete()
 
 
 def format_post_text(value):
@@ -143,10 +226,22 @@ def is_blocked_between(user_a, user_b):
     return user_b.pk in blocked_peer_ids(user_a)
 
 
-def _base_message_queryset():
+def visible_replies_queryset(user):
+    queryset = Reply.objects.select_related('author').filter(
+        author__is_active=True,
+        author__banned=False,
+    )
+    if user and getattr(user, 'is_authenticated', False):
+        blocked_ids = blocked_peer_ids(user)
+        if blocked_ids:
+            queryset = queryset.exclude(author_id__in=blocked_ids)
+    return queryset
+
+
+def _base_message_queryset(user=None):
     return Message.objects.select_related('author').prefetch_related(
         'images',
-        'replies__author',
+        Prefetch('replies', queryset=visible_replies_queryset(user)),
     )
 
 
@@ -186,7 +281,7 @@ def _annotate_message_state(queryset, user):
 
 
 def visible_messages_for(user):
-    queryset = _base_message_queryset().filter(author__is_active=True, author__banned=False)
+    queryset = _base_message_queryset(user).filter(author__is_active=True, author__banned=False)
     if user and user.is_authenticated:
         queryset = queryset.exclude(hidden_from=user)
         blocked_ids = blocked_peer_ids(user)
@@ -207,6 +302,46 @@ def unread_count_for(user):
     if blocked_ids:
         queryset = queryset.exclude(sender_id__in=blocked_ids)
     return queryset.count()
+
+
+def visible_notifications_for(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return Notification.objects.none()
+    queryset = Notification.objects.filter(recipient=user).select_related(
+        'actor',
+        'message',
+        'message__author',
+        'reply',
+        'reply__author',
+    )
+    queryset = queryset.filter(actor__is_active=True, actor__banned=False)
+    blocked_ids = blocked_peer_ids(user)
+    if blocked_ids:
+        queryset = queryset.exclude(actor_id__in=blocked_ids)
+    visible_ids = visible_messages_for(user).values('pk')
+    queryset = queryset.filter(Q(message__isnull=True) | Q(message_id__in=visible_ids))
+    queryset = queryset.filter(
+        Q(reply__isnull=True)
+        | Q(reply__author__is_active=True, reply__author__banned=False)
+    )
+    if blocked_ids:
+        queryset = queryset.exclude(reply__author_id__in=blocked_ids)
+    return queryset
+
+
+def unread_notification_count_for(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return 0
+    return visible_notifications_for(user).filter(read=False).count()
+
+
+def visible_follow_users(queryset, viewer):
+    queryset = queryset.filter(is_active=True, banned=False)
+    if viewer and getattr(viewer, 'is_authenticated', False):
+        blocked_ids = blocked_peer_ids(viewer)
+        if blocked_ids:
+            queryset = queryset.exclude(pk__in=blocked_ids)
+    return queryset.order_by('username')
 
 
 def visible_private_messages(user):

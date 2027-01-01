@@ -27,6 +27,8 @@ class SecurityAndPrivacyTests(BaseTestCase):
             '/profile/',
             '/inbox/',
             '/password/change/',
+            '/notifications/',
+            '/profile/delete/',
         ]
         for url in protected_urls:
             with self.subTest(url=url):

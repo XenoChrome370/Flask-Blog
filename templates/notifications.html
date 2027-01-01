@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications | Message Board{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="page-head-main">
+        <p class="eyebrow">Activity</p>
+        <h1>Notifications</h1>
+        <p class="page-subtitle">Mentions, replies, likes, and new followers.</p>
+    </div>
+</div>
+
+<section class="notification-list" aria-label="Notifications">
+    {% for item in notifications %}
+        <article class="notification-row card{% if not item.read %} unread{% endif %}">
+            <div class="notification-copy">
+                {% if item.kind == 'mention' %}
+                    <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> mentioned you{% if item.reply %} in a reply{% endif %}.</p>
+                {% elif item.kind == 'reply' %}
+                    <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> replied to your post.</p>
+                {% elif item.kind == 'like' %}
+                    <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> liked your post.</p>
+                {% elif item.kind == 'follow' %}
+                    <p><a href="{% url 'profile' username=item.actor.username %}"><strong>{{ item.actor.username }}</strong></a> started following you.</p>
+                {% endif %}
+                {% if item.message %}
+                    <p class="notification-preview">{{ item.message.text|truncatechars:140 }}</p>
+                    <a class="notification-link" href="{% url 'post_detail' pk=item.message.pk %}">View post</a>
+                {% elif item.kind == 'follow' %}
+                    <a class="notification-link" href="{% url 'profile' username=item.actor.username %}">View profile</a>
+                {% endif %}
+            </div>
+            <time datetime="{{ item.created_at|date:'c' }}" data-localize>{{ item.created_at|date:"M d, H:i" }}</time>
+        </article>
+    {% empty %}
+        <div class="empty-state">
+            <i class="far fa-bell" aria-hidden="true"></i>
+            <h3>No notifications yet</h3>
+            <p>When someone mentions, replies, likes, or follows you, it will show up here.</p>
+        </div>
+    {% endfor %}
+</section>
+
+{% include 'includes/pagination.html' %}
+{% endblock %}

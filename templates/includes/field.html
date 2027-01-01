@@ -1,7 +1,10 @@
+{% load blog_extras %}
 <div class="field">
     <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-    {{ field }}
-    {{ field.errors }}
+    {% described_widget field %}
+    {% if field.errors %}
+        <div id="{{ field.auto_id }}-errors">{{ field.errors }}</div>
+    {% endif %}
     {% if field.help_text %}
         <div class="help-text">{{ field.help_text }}</div>
     {% endif %}

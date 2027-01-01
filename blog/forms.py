@@ -15,6 +15,7 @@ from .constants import (
     MESSAGE_MAX_LENGTH,
     PRIVATE_MESSAGE_MAX_LENGTH,
     REPLY_MAX_LENGTH,
+    REPORT_REASON_MAX_LENGTH,
 )
 from .helpers import (
     active_community_users,
@@ -99,7 +100,10 @@ class SignUpForm(UserCreationForm):
         })
 
     def clean_email(self):
-        return (self.cleaned_data.get('email') or '').strip().lower()
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        if email and User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError('An account with this email already exists.')
+        return email
 
 
 class LoginForm(AuthenticationForm):
@@ -189,7 +193,14 @@ class ProfileForm(forms.ModelForm):
         return bio
 
     def clean_email(self):
-        return (self.cleaned_data.get('email') or '').strip().lower()
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        if email:
+            taken = User.objects.filter(email__iexact=email)
+            if self.instance and self.instance.pk:
+                taken = taken.exclude(pk=self.instance.pk)
+            if taken.exists():
+                raise forms.ValidationError('An account with this email already exists.')
+        return email
 
     def clean_profile_picture(self):
         picture = self.cleaned_data.get('profile_picture')
@@ -330,3 +341,42 @@ class PrivateMessageForm(forms.Form):
         if not text and not images and 'text' not in self.errors and 'images' not in self.errors:
             self.add_error('text', 'Message cannot be empty.')
         return cleaned
+
+
+class ReportForm(forms.Form):
+    reason = forms.CharField(
+        max_length=REPORT_REASON_MAX_LENGTH,
+        strip=True,
+        widget=forms.Textarea(attrs={
+            'rows': 3,
+            'maxlength': REPORT_REASON_MAX_LENGTH,
+            'placeholder': 'Why are you reporting this?',
+        }),
+        error_messages={'required': 'Please describe why you are reporting this.'},
+    )
+
+    def clean_reason(self):
+        reason = normalize_newlines(self.cleaned_data.get('reason') or '').strip()
+        if not reason:
+            raise forms.ValidationError('Please describe why you are reporting this.')
+        return reason
+
+
+class DeleteAccountForm(forms.Form):
+    password = forms.CharField(
+        widget=forms.PasswordInput(attrs={
+            'placeholder': 'Current password',
+            'autocomplete': 'current-password',
+        }),
+        error_messages={'required': 'Enter your current password to delete your account.'},
+    )
+
+    def __init__(self, user, *args, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
+    def clean_password(self):
+        password = self.cleaned_data.get('password') or ''
+        if not self.user.check_password(password):
+            raise forms.ValidationError('That password is incorrect.')
+        return password

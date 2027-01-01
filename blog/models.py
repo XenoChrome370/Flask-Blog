@@ -12,6 +12,7 @@ from .constants import (
     MESSAGE_MAX_LENGTH,
     PRIVATE_MESSAGE_MAX_LENGTH,
     REPLY_MAX_LENGTH,
+    REPORT_REASON_MAX_LENGTH,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,13 @@ class User(AbstractUser):
 
     class Meta:
         ordering = ['username']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['email'],
+                condition=~Q(email=''),
+                name='unique_nonempty_user_email',
+            ),
+        ]
 
     def __str__(self):
         return self.username
@@ -141,6 +149,16 @@ class Reply(models.Model):
     )
     text = models.TextField(max_length=REPLY_MAX_LENGTH)
     created_at = models.DateTimeField(auto_now_add=True)
+    hashtags = models.ManyToManyField(
+        Hashtag,
+        related_name='replies',
+        blank=True,
+    )
+    mentions = models.ManyToManyField(
+        User,
+        related_name='mentioned_in_replies',
+        blank=True,
+    )
 
     class Meta:
         ordering = ['id']
@@ -196,6 +214,124 @@ class PrivateMessageImage(models.Model):
 
     def __str__(self):
         return self.image.name
+
+
+class Notification(models.Model):
+    KIND_MENTION = 'mention'
+    KIND_REPLY = 'reply'
+    KIND_LIKE = 'like'
+    KIND_FOLLOW = 'follow'
+    KIND_CHOICES = (
+        (KIND_MENTION, 'Mention'),
+        (KIND_REPLY, 'Reply'),
+        (KIND_LIKE, 'Like'),
+        (KIND_FOLLOW, 'Follow'),
+    )
+
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+    )
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications_acted',
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES)
+    message = models.ForeignKey(
+        Message,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+        null=True,
+        blank=True,
+    )
+    reply = models.ForeignKey(
+        Reply,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+        null=True,
+        blank=True,
+    )
+    read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['recipient', 'read', '-created_at'], name='notif_recipient_read_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.kind} for {self.recipient.username} from {self.actor.username}'
+
+
+class Report(models.Model):
+    TARGET_POST = 'post'
+    TARGET_REPLY = 'reply'
+    TARGET_USER = 'user'
+    TARGET_CHOICES = (
+        (TARGET_POST, 'Post'),
+        (TARGET_REPLY, 'Reply'),
+        (TARGET_USER, 'User'),
+    )
+    STATUS_OPEN = 'open'
+    STATUS_RESOLVED = 'resolved'
+    STATUS_DISMISSED = 'dismissed'
+    STATUS_CHOICES = (
+        (STATUS_OPEN, 'Open'),
+        (STATUS_RESOLVED, 'Resolved'),
+        (STATUS_DISMISSED, 'Dismissed'),
+    )
+
+    reporter = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='reports_filed',
+    )
+    target_type = models.CharField(max_length=16, choices=TARGET_CHOICES)
+    reported_user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='reports_received',
+    )
+    message = models.ForeignKey(
+        Message,
+        on_delete=models.SET_NULL,
+        related_name='reports',
+        null=True,
+        blank=True,
+    )
+    reply = models.ForeignKey(
+        Reply,
+        on_delete=models.SET_NULL,
+        related_name='reports',
+        null=True,
+        blank=True,
+    )
+    reason = models.TextField(max_length=REPORT_REASON_MAX_LENGTH)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_OPEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name='reports_reviewed',
+        null=True,
+        blank=True,
+    )
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['status', '-created_at'], name='report_status_created_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=~Q(reason=''), name='report_reason_nonempty'),
+        ]
+
+    def __str__(self):
+        return f'{self.reporter.username} reported {self.target_type} ({self.status})'
 
 
 class Block(models.Model):

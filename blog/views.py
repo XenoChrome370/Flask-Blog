@@ -21,6 +21,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from .constants import PRIVATE_MESSAGE_MAX_LENGTH
 from .forms import (
+    DeleteAccountForm,
     EditMessageForm,
     EditReplyForm,
     LoginForm,
@@ -28,6 +29,7 @@ from .forms import (
     PrivateMessageForm,
     ProfileForm,
     ReplyForm,
+    ReportForm,
     SignUpForm,
     StyledPasswordResetForm,
     StyledSetPasswordForm,
@@ -35,26 +37,35 @@ from .forms import (
 )
 from .helpers import (
     active_community_users,
+    cleanup_unused_hashtags,
+    clear_notifications,
     conversations_for,
     is_blocked_between,
     mark_thread_read,
     normalize_newlines,
+    notify,
+    notify_post_mentions,
+    notify_reply_activity,
     paginate_queryset,
     redirect_back,
     safe_back_url,
     serialize_private_message,
     sync_message_tags_and_mentions,
+    sync_reply_tags_and_mentions,
     thread_queryset,
+    visible_follow_users,
     visible_messages_for,
+    visible_notifications_for,
 )
 from .models import (
     Block,
-    Hashtag,
     Message,
     MessageImage,
+    Notification,
     PrivateMessage,
     PrivateMessageImage,
     Reply,
+    Report,
     User,
     schedule_file_deletion,
     delete_stored_file,
@@ -129,6 +140,7 @@ def _create_message_with_images(author, text, hidden_users, image_files):
                 msg.hidden_from.set(hidden_users)
             _save_new_images(MessageImage, 'message', msg, image_files, saved_files)
             sync_message_tags_and_mentions(msg)
+            notify_post_mentions(msg)
         return msg
     except Exception:
         _cleanup_saved_files(saved_files)
@@ -282,12 +294,17 @@ def profile(request, username):
 
     recent_mentions = []
     if request.user.pk == profile_user.pk:
-        recent_mentions = list(
+        mention_posts = list(
             visible_messages_for(request.user)
-            .filter(mentions=profile_user)
+            .filter(Q(mentions=profile_user) | Q(replies__mentions=profile_user))
             .exclude(author=profile_user)
+            .distinct()
             .order_by('-timestamp', '-id')[:settings.RECENT_MENTIONS_LIMIT]
         )
+        recent_mentions = mention_posts
+
+    followers = list(visible_follow_users(profile_user.follower_users.all(), request.user))
+    following = list(visible_follow_users(profile_user.following.all(), request.user))
 
     return render(
         request,
@@ -297,10 +314,13 @@ def profile(request, username):
             'posts': page_obj,
             'page_obj': page_obj,
             'recent_mentions': recent_mentions,
+            'followers': followers,
+            'following_users': following,
             'is_following': is_following,
             'is_blocked_by_me': is_blocked_by_me,
             'profile_blocked': profile_blocked,
             'reply_form': ReplyForm(),
+            'report_form': ReportForm(),
         },
     )
 
@@ -759,11 +779,23 @@ def like_message(request, pk):
         if msg.liked_by.filter(pk=request.user.pk).exists():
             msg.liked_by.remove(request.user)
             liked = False
+            clear_notifications(
+                recipient=msg.author,
+                actor=request.user,
+                kind=Notification.KIND_LIKE,
+                message=msg,
+            )
             if not is_ajax:
                 messages.info(request, 'Message unliked!')
         else:
             msg.liked_by.add(request.user)
             liked = True
+            notify(
+                recipient=msg.author,
+                actor=request.user,
+                kind=Notification.KIND_LIKE,
+                message=msg,
+            )
             if not is_ajax:
                 messages.success(request, 'Message liked!')
     if is_ajax:
@@ -823,7 +855,9 @@ def reply(request, pk):
     if not form.is_valid():
         _flash_form_errors(request, form)
         return redirect_back(request)
-    Reply.objects.create(message=msg, author=request.user, text=form.cleaned_data['text'])
+    reply_obj = Reply.objects.create(message=msg, author=request.user, text=form.cleaned_data['text'])
+    sync_reply_tags_and_mentions(reply_obj)
+    notify_reply_activity(reply_obj)
     messages.success(request, 'Reply posted successfully!')
     return redirect_back(request)
 
@@ -837,7 +871,7 @@ def delete_message(request, pk):
         return redirect_back(request)
     with transaction.atomic():
         msg.delete()
-        Hashtag.objects.filter(messages__isnull=True).delete()
+        cleanup_unused_hashtags()
     messages.success(request, 'Message deleted successfully!')
     return redirect_back(request)
 
@@ -880,10 +914,12 @@ def edit_message(request, pk):
             saved_files = []
             try:
                 with transaction.atomic():
+                    previous_mention_ids = set(msg.mentions.values_list('pk', flat=True))
                     msg.text = form.cleaned_data['text']
                     msg.save(update_fields=['text'])
                     msg.hidden_from.set(form.cleaned_data['hidden_from'])
                     sync_message_tags_and_mentions(msg)
+                    notify_post_mentions(msg, previous_ids=previous_mention_ids)
                     MessageImage.objects.filter(message=msg, pk__in=remove_ids).delete()
                     _save_new_images(
                         MessageImage,
@@ -892,7 +928,7 @@ def edit_message(request, pk):
                         form.cleaned_data['images'],
                         saved_files,
                     )
-                    Hashtag.objects.filter(messages__isnull=True).delete()
+                    cleanup_unused_hashtags()
             except Exception:
                 logger.exception('Failed to edit message %s', pk)
                 _cleanup_saved_files(saved_files)
@@ -928,6 +964,7 @@ def delete_reply(request, pk):
         messages.error(request, 'You can only delete your own replies!')
         return redirect_back(request)
     reply_obj.delete()
+    cleanup_unused_hashtags()
     messages.success(request, 'Reply deleted successfully!')
     return redirect_back(request)
 
@@ -945,8 +982,16 @@ def edit_reply(request, pk):
         initial={'text': reply_obj.text},
     )
     if request.method == 'POST' and form.is_valid():
+        previous_mention_ids = set(reply_obj.mentions.values_list('pk', flat=True))
         reply_obj.text = form.cleaned_data['text']
         reply_obj.save(update_fields=['text'])
+        sync_reply_tags_and_mentions(reply_obj)
+        notify_reply_activity(
+            reply_obj,
+            previous_mention_ids=previous_mention_ids,
+            notify_author=False,
+        )
+        cleanup_unused_hashtags()
         messages.success(request, 'Reply edited successfully!')
         return redirect_back(request)
     return render(
@@ -1010,12 +1055,17 @@ def my_profile(request):
             'page_obj': page_obj,
             'form': form,
             'blocked_users': blocked_rows,
+            'community_users': list(active_community_users(request.user)),
+            'followers': list(visible_follow_users(profile_user.follower_users.all(), user)),
+            'following_users': list(visible_follow_users(profile_user.following.all(), user)),
+            'delete_account_form': DeleteAccountForm(user),
         },
     )
 
 
 @login_required
 def users_directory(request):
+    q = (request.GET.get('q') or '').strip()[:200]
     user_list = (
         active_community_users(request.user)
         .annotate(
@@ -1024,6 +1074,8 @@ def users_directory(request):
         )
         .order_by('-follower_count', 'username')
     )
+    if q:
+        user_list = user_list.filter(Q(username__icontains=q) | Q(bio__icontains=q))
     page_obj = paginate_queryset(request, user_list, settings.USERS_PER_PAGE)
     following_ids = set(request.user.following.values_list('id', flat=True))
     return render(
@@ -1033,6 +1085,7 @@ def users_directory(request):
             'user_list': page_obj,
             'page_obj': page_obj,
             'following_ids': following_ids,
+            'q': q,
         },
     )
 
@@ -1049,6 +1102,11 @@ def follow_user(request, username):
         messages.error(request, 'You cannot follow this user.')
         return redirect_back(request, fallback='users_directory')
     request.user.following.add(target)
+    notify(
+        recipient=target,
+        actor=request.user,
+        kind=Notification.KIND_FOLLOW,
+    )
     messages.success(request, f'You are now following {username}!')
     return redirect_back(request, fallback='users_directory')
 
@@ -1059,6 +1117,11 @@ def follow_user(request, username):
 def unfollow_user(request, username):
     target = get_object_or_404(User, username=username)
     request.user.following.remove(target)
+    clear_notifications(
+        recipient=target,
+        actor=request.user,
+        kind=Notification.KIND_FOLLOW,
+    )
     messages.success(request, f'You have unfollowed {username}.')
     return redirect_back(request, fallback='users_directory')
 
@@ -1087,6 +1150,122 @@ def unblock_user(request, username):
     Block.objects.filter(blocker=request.user, blocked=target).delete()
     messages.success(request, f'You unblocked {username}.')
     return redirect_back(request, fallback='my_profile')
+
+
+@login_required
+def notifications_view(request):
+    unread_ids = list(
+        visible_notifications_for(request.user).filter(read=False).values_list('pk', flat=True)
+    )
+    if unread_ids:
+        Notification.objects.filter(pk__in=unread_ids, recipient=request.user).update(read=True)
+    page_obj = paginate_queryset(request, visible_notifications_for(request.user), settings.POSTS_PER_PAGE)
+    return render(
+        request,
+        'notifications.html',
+        {
+            'notifications': page_obj,
+            'page_obj': page_obj,
+        },
+    )
+
+
+def _report_redirect(request, fallback='home'):
+    return redirect_back(request, fallback=fallback)
+
+
+@login_required
+@require_POST
+@ratelimit('report')
+def report_post(request, pk):
+    msg = get_object_or_404(visible_messages_for(request.user), pk=pk)
+    if msg.author_id == request.user.id:
+        messages.error(request, 'You cannot report your own post.')
+        return _report_redirect(request)
+    form = ReportForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _report_redirect(request)
+    Report.objects.create(
+        reporter=request.user,
+        target_type=Report.TARGET_POST,
+        reported_user=msg.author,
+        message=msg,
+        reason=form.cleaned_data['reason'],
+    )
+    messages.success(request, 'Thanks. Your report was sent to the moderators.')
+    return _report_redirect(request)
+
+
+@login_required
+@require_POST
+@ratelimit('report')
+def report_reply(request, pk):
+    reply_obj = get_object_or_404(
+        Reply.objects.select_related('author', 'message', 'message__author'),
+        pk=pk,
+        author__is_active=True,
+        author__banned=False,
+    )
+    get_object_or_404(visible_messages_for(request.user), pk=reply_obj.message_id)
+    if is_blocked_between(request.user, reply_obj.author):
+        messages.error(request, 'You cannot report this reply.')
+        return _report_redirect(request)
+    if reply_obj.author_id == request.user.id:
+        messages.error(request, 'You cannot report your own reply.')
+        return _report_redirect(request)
+    form = ReportForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return _report_redirect(request)
+    Report.objects.create(
+        reporter=request.user,
+        target_type=Report.TARGET_REPLY,
+        reported_user=reply_obj.author,
+        message=reply_obj.message,
+        reply=reply_obj,
+        reason=form.cleaned_data['reason'],
+    )
+    messages.success(request, 'Thanks. Your report was sent to the moderators.')
+    return _report_redirect(request)
+
+
+@login_required
+@require_POST
+@ratelimit('report')
+def report_user(request, username):
+    target = get_object_or_404(User.objects.filter(is_active=True, banned=False), username=username)
+    if target.pk == request.user.pk:
+        messages.error(request, 'You cannot report yourself.')
+        return redirect('profile', username=username)
+    if is_blocked_between(request.user, target):
+        messages.error(request, 'You cannot report this user.')
+        return redirect('profile', username=username)
+    form = ReportForm(request.POST)
+    if not form.is_valid():
+        _flash_form_errors(request, form)
+        return redirect('profile', username=username)
+    Report.objects.create(
+        reporter=request.user,
+        target_type=Report.TARGET_USER,
+        reported_user=target,
+        reason=form.cleaned_data['reason'],
+    )
+    messages.success(request, 'Thanks. Your report was sent to the moderators.')
+    return redirect('profile', username=username)
+
+
+@login_required
+@require_http_methods(VIEW_METHODS)
+def delete_account(request):
+    form = DeleteAccountForm(request.user, request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        user = request.user
+        logout(request)
+        user.delete()
+        messages.success(request, 'Your account has been deleted.')
+        return redirect('login')
+    return render(request, 'delete_account.html', {'form': form})
 
 
 def page_not_found(request, exception):

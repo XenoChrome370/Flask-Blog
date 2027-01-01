@@ -3283,3 +3283,96 @@ ul.errorlist {
         box-shadow: 0 0 0 3px rgba(230, 193, 90, 0.55) !important;
     }
 }
+
+/* --------------------------------------------------------------------------
+   Notifications, reports, confirm dialog
+   -------------------------------------------------------------------------- */
+
+.notification-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.notification-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 18px;
+}
+
+.notification-row.unread {
+    box-shadow: inset 3px 0 0 var(--gold, #e6c15a);
+}
+
+.notification-copy p {
+    margin: 0 0 6px;
+}
+
+.notification-preview {
+    color: var(--text-muted);
+    font-size: 0.92rem;
+}
+
+.notification-link {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.notification-row time {
+    color: var(--text-faint);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.report-box {
+    margin-top: 10px;
+}
+
+.report-summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.report-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.report-form textarea {
+    width: 100%;
+    min-height: 72px;
+}
+
+.confirm-dialog {
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--bg-elev, #111);
+    color: var(--text);
+    padding: 0;
+    max-width: 420px;
+}
+
+.confirm-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.62);
+}
+
+.confirm-dialog-inner {
+    padding: 20px;
+}
+
+.confirm-dialog-inner h2 {
+    margin: 0 0 8px;
+    font-size: 1.1rem;
+}
+
+.confirm-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}

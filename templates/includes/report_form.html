@@ -1,0 +1,10 @@
+<details class="report-box">
+    <summary class="report-summary">{{ summary_label|default:"Report" }}</summary>
+    <form method="POST" action="{{ action_url }}" class="report-form">
+        {% csrf_token %}
+        {% include 'next_field.html' %}
+        <label class="sr-only" for="{{ field_prefix }}-{{ object_id }}">Reason for report</label>
+        <textarea id="{{ field_prefix }}-{{ object_id }}" name="reason" rows="3" maxlength="{{ report_reason_max_length }}" required placeholder="Why are you reporting this?"></textarea>
+        <button type="submit" class="btn btn-outline btn-sm">Submit report</button>
+    </form>
+</details>

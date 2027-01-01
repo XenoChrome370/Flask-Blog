@@ -1,19 +1,21 @@
 # Message Board
 
-A Django social community application with user accounts, posts, image attachments, replies, likes, favorites, exact hashtags and mentions, a following feed, profiles, user blocking, private messaging, and password reset by email. Migrated from an earlier Flask prototype to Django 5.2.
+A Django social community application with user accounts, posts, image attachments, replies, likes, favorites, exact hashtags and mentions, a following feed, profiles, user blocking, activity notifications, content reports, private messaging, and password reset by email. Migrated from an earlier Flask prototype to Django 5.2.
 
 ## Features
 
-- **Accounts & sessions:** signup, login, POST-only logout, 7-day sessions (saved only when modified, not on every request), password change, and password reset by email with single-use expiring links.
+- **Accounts & sessions:** signup, login, POST-only logout, 7-day sessions (saved only when modified, not on every request), password change, password reset by email with single-use expiring links, unique emails when an address is set, and self-serve account deletion with password confirmation.
 - **Ban moderation:** ban/unban from Django admin. Banned users are logged out on their next request, cannot log in, and their accounts and posts are hidden from feeds, profiles, hashtags, directory, mentions, and chats. Ban status is only revealed after a correct password is supplied.
 - **Posts & visibility:** text posts with up to 5 images, per-post `hidden_from` visibility, and `@username` mentions. `hidden_from` and block rules are enforced on Home, profiles, hashtag pages, favorites, post permalinks, search, and like/favorite/reply endpoints (hidden post IDs return 404).
 - **Feeds:** **All posts** and **Following** tabs, server-side search across visible posts, and paginated lists everywhere (Home, profile, hashtag, favorites, directory).
 - **Interactions:** like/unlike, save/favorite, replies, and owner editing/deleting. Post editing supports text, `hidden_from`, adding new images, and removing existing images. Invalid profile and edit forms re-render with your input intact and inline errors linked via `aria-describedby`.
-- **Hashtags & mentions:** normalized `Hashtag` tags (`#art` never matches `#artist`, case-insensitive URLs), exact `@username` mention links and a recent-mentions list on your own profile with links to post permalinks.
+- **Hashtags & mentions:** normalized `Hashtag` tags (`#art` never matches `#artist`, case-insensitive URLs) on posts and replies, exact `@username` mention links, and a recent-mentions list on your own profile with links to post permalinks.
+- **Notifications:** in-app alerts for mentions, replies, likes, and follows, with an unread badge and a `/notifications/` page. Self-actions, blocks, bans, and posts hidden from you do not create visible notifications.
+- **Reports:** members can report a post, reply, or profile. Reports stay private to staff and can be resolved, dismissed, or used to ban the reported user from Django admin.
 - **Profiles & follow graph:** editable bio, optional email, and profile picture; follow/unfollow with follower/following counts; Following tab shows posts from people you follow plus your own posts.
 - **Blocks:** blocking removes follow relationships in both directions, prevents follows and private messages, and hides posts between the two accounts. Manage or unblock accounts from **My Profile → Blocked users** or a user's profile.
 - **Private messaging:** 1:1 threaded inbox with unread badges, image attachments (including image-only messages), JSON polling API with `since_id` / `before_id` / `around_id` cursors, in-thread search (`q`), read receipts (`receipt_ids` / `read_at`), and edit/delete of your own messages (soft-deleted records stay in the thread). Also: `Load older` history, automatic pause while the tab is hidden, backoff on network failures, and browser-local timestamps.
-- **Admin:** Django admin for users, posts, replies, hashtags, blocks, and private messages, using searchable `autocomplete_fields` instead of full-table dropdowns.
+- **Admin:** Django admin for users, posts, replies, hashtags, blocks, private messages, notifications, and reports, using searchable `autocomplete_fields` instead of full-table dropdowns.
 - **Self-contained frontend:** Inter and Space Grotesk variable fonts and Font Awesome Free are served locally (no Google Fonts or CDN requests, includes license files).
 
 ## Requirements
@@ -70,7 +72,7 @@ A ready-to-use `.venv` (Python 3.13) is already present in this working director
 ```bash
 python manage.py check                   # Django system checks + recursive compilation of all templates
 python manage.py makemigrations --check  # Verify no model changes are missing migrations
-python manage.py test                    # Automated test suite (54 tests, isolated test DB and temp media)
+python manage.py test                    # Automated test suite (isolated test DB and temp media)
 ```
 
 `python manage.py test` runs against Django's isolated test database and temporary upload directories; your local `db.sqlite3` and `media/` files are not touched.
@@ -127,7 +129,7 @@ Lightweight rate limits use Django's cache framework and return HTTP `429` with 
 - Login: 10 failed/attempted POSTs per 5 minutes per IP + username (GET page loads are never limited).
 - Signup: 10/hour per IP.
 - Password reset requests: 5/hour per IP.
-- Posts: 30/5 min; replies: 60/5 min; private messages: 60/5 min; social actions (like/favorite/follow/block): 120/5 min.
+- Posts: 30/5 min; replies: 60/5 min; private messages: 60/5 min; social actions (like/favorite/follow/block): 120/5 min; reports: 20/5 min.
 
 The default `LocMemCache` is per-process and resets on restart; use a shared cache backend (such as Redis) when running multiple production worker processes.
 
@@ -137,14 +139,16 @@ The default `LocMemCache` is per-process and resets on restart; use a shared cac
 - `/messages/new/` — Create a post (`POST` only; `/` composer posts here)
 - `/messages/<id>/` — Single post permalink with replies (requires login and visibility)
 - `/messages/<id>/like/` `/favorite/` `/unfavorite/` `/reply/` — `POST` interaction endpoints
-- `/messages/<id>/edit/` `/delete/` — Edit (GET/POST) or delete (`POST`) a post
-- `/replies/<id>/edit/` `/delete/` — Edit or delete a reply
+- `/messages/<id>/edit/` `/delete/` `/report/` — Edit (GET/POST), delete (`POST`), or report (`POST`) a post
+- `/replies/<id>/edit/` `/delete/` `/report/` — Edit, delete, or report a reply
 - `/favorites/` — Saved posts (requires login)
 - `/hashtags/<tag>/` — Exact hashtag feed (requires login, case-insensitive tag name)
-- `/users/` — Users directory (requires login, paginated)
-- `/users/<username>/` — Profile, posts, follow/message/block controls (requires login)
-- `/users/<username>/follow/` `/unfollow/` `/block/` `/unblock/` — `POST` relationship endpoints
+- `/users/` — Users directory (`?q=` search by username or bio; requires login, paginated)
+- `/users/<username>/` — Profile, posts, follow/message/block/report controls (requires login)
+- `/users/<username>/follow/` `/unfollow/` `/block/` `/unblock/` `/report/` — `POST` relationship and report endpoints
+- `/notifications/` — Activity notifications (requires login; visiting marks visible items read)
 - `/profile/` — Edit current user's profile, post composer, posts, and blocked-users list
+- `/profile/delete/` — Delete the current account after confirming the password
 - `/login/`, `/signup/`, `/logout/` (`POST`), `/about/` — Auth and about pages
 - `/password/change/` — Change password
 - `/password-reset/`, `/password-reset/done/`, `/password-reset/<uidb64>/<token>/`, `/password-reset/complete/` — Password reset flow
@@ -201,7 +205,7 @@ Each message object is `{id, sender, receiver, message, images, read, read_at, e
 
 ## Data Storage
 
-SQLite (`db.sqlite3`) stores users, profiles, bans, follow graph, blocks, posts, tags, mentions, likes, favorites, hidden-from lists, replies, private messages, and unread state. Uploaded files are stored under `MEDIA_ROOT`. Neither `db.sqlite3`, `media/`, `staticfiles/`, nor `.venv/` is tracked by git.
+SQLite (`db.sqlite3`) stores users, profiles, bans, follow graph, blocks, posts, tags, mentions, likes, favorites, hidden-from lists, replies, notifications, reports, private messages, and unread state. Uploaded files are stored under `MEDIA_ROOT`. Neither `db.sqlite3`, `media/`, `staticfiles/`, nor `.venv/` is tracked by git.
 
 ## Project Structure
 

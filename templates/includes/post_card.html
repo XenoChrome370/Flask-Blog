@@ -100,6 +100,11 @@
         </a>
     </footer>
 
+    {% if request.user.is_authenticated and msg.author_id != request.user.id %}
+        {% url 'report_post' pk=msg.pk as report_post_url %}
+        {% include 'includes/report_form.html' with action_url=report_post_url field_prefix='report-post' object_id=msg.pk summary_label='Report post' %}
+    {% endif %}
+
     <div class="replies" id="replies-{{ msg.pk }}" aria-label="Replies">
         {% for reply in replies %}
             <div class="reply">
@@ -121,6 +126,9 @@
                             </button>
                         </form>
                     </div>
+                {% elif request.user.is_authenticated %}
+                    {% url 'report_reply' pk=reply.pk as report_reply_url %}
+                    {% include 'includes/report_form.html' with action_url=report_reply_url field_prefix='report-reply' object_id=reply.pk summary_label='Report reply' %}
                 {% endif %}
             </div>
         {% endfor %}

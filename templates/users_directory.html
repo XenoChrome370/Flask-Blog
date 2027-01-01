@@ -11,14 +11,18 @@
     </div>
 </div>
 
+<form method="GET" action="{% url 'users_directory' %}" class="directory-toolbar card" role="search">
+    <i class="fas fa-user-magnifying-glass" aria-hidden="true"></i>
+    <label class="sr-only" for="userFilter">Search people</label>
+    <input type="search" id="userFilter" name="q" value="{{ q }}" placeholder="Search people by name or bio..." autocomplete="off" maxlength="200">
+    <button type="submit" class="btn btn-outline btn-sm">Search</button>
+    {% if q %}
+        <a href="{% url 'users_directory' %}" class="btn btn-ghost btn-sm">Clear</a>
+    {% endif %}
+    <span class="count-pill" id="userFilterCount">{{ page_obj.paginator.count }} {% if page_obj.paginator.count == 1 %}person{% else %}people{% endif %}</span>
+</form>
+
 {% if user_list %}
-    <div class="directory-toolbar card">
-        <i class="fas fa-user-magnifying-glass" aria-hidden="true"></i>
-        <label class="sr-only" for="userFilter">Filter people</label>
-        <input type="search" id="userFilter" placeholder="Filter people by name or bio..." autocomplete="off">
-        <span class="count-pill" id="userFilterCount">{{ page_obj.paginator.count }} people</span>
-    </div>
-    <p class="directory-empty" id="directoryEmpty" hidden>No one matches that search.</p>
     <div class="users-grid">
         {% for user in user_list %}
             <article class="user-card reveal" data-filter-text="{{ user.username }} {{ user.bio|default:'' }}">
@@ -75,8 +79,13 @@
 {% else %}
     <div class="empty-state">
         <i class="fas fa-users" aria-hidden="true"></i>
-        <h3>No users found</h3>
-        <p>There's nobody else here yet.</p>
+        {% if q %}
+            <h3>No matching people</h3>
+            <p>No one matches “{{ q }}”.</p>
+        {% else %}
+            <h3>No users found</h3>
+            <p>There's nobody else here yet.</p>
+        {% endif %}
     </div>
 {% endif %}
 

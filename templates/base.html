@@ -93,6 +93,17 @@
 
     <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
+    <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmDialogTitle">
+        <form method="dialog" class="confirm-dialog-inner">
+            <h2 id="confirmDialogTitle">Please confirm</h2>
+            <p id="confirmDialogMessage"></p>
+            <div class="confirm-dialog-actions">
+                <button type="submit" value="cancel" class="btn btn-outline" id="confirmDialogCancel">Cancel</button>
+                <button type="submit" value="ok" class="btn btn-primary" id="confirmDialogOk">Confirm</button>
+            </div>
+        </form>
+    </dialog>
+
     <dialog id="lightbox" class="lightbox" aria-label="Image preview">
         <div class="lightbox-inner">
             <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close image preview">

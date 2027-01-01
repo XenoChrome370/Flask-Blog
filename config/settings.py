@@ -155,6 +155,7 @@ RATE_LIMITS = {
     'pm': (60, 300),
     'password_reset': (5, 3600),
     'social': (120, 300),
+    'report': (20, 300),
 }
 
 MAX_IMAGES_PER_POST = 5

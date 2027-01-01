@@ -35,11 +35,11 @@
                 <span class="stat-label">Visible posts</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ profile_user.follower_users.count }}</span>
+                <span class="stat-number">{{ followers|length }}</span>
                 <span class="stat-label">Followers</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ profile_user.following.count }}</span>
+                <span class="stat-number">{{ following_users|length }}</span>
                 <span class="stat-label">Following</span>
             </div>
         </div>
@@ -75,13 +75,17 @@
                         <button type="submit" class="btn btn-outline-danger">Block</button>
                     </form>
                 {% endif %}
+                {% if not profile_blocked %}
+                    {% url 'report_user' username=profile_user.username as report_user_url %}
+                    {% include 'includes/report_form.html' with action_url=report_user_url field_prefix='report-user' object_id=profile_user.pk summary_label='Report user' %}
+                {% endif %}
             </div>
         {% endif %}
     </div>
 </section>
 
 {% if profile_blocked %}
-    <div class="flashes">
+    <div class="flashes" role="status" aria-live="polite">
         <div class="flash info"><span>Posts, follows, and messages between you and this user are hidden because of a block.</span></div>
     </div>
 {% endif %}
@@ -111,11 +115,11 @@
     <div class="follow-card">
         <h3>
             <i class="fas fa-user-plus" aria-hidden="true"></i>
-            Followers <span>({{ profile_user.follower_users.count }})</span>
+            Followers <span>({{ followers|length }})</span>
         </h3>
-        {% if profile_user.follower_users.all %}
+        {% if followers %}
             <div class="profile-follow-list">
-                {% for follower in profile_user.follower_users.all %}
+                {% for follower in followers %}
                     <a href="{% url 'profile' username=follower.username %}">{{ follower.username }}</a>
                 {% endfor %}
             </div>
@@ -127,11 +131,11 @@
     <div class="follow-card">
         <h3>
             <i class="fas fa-user-group" aria-hidden="true"></i>
-            Following <span>({{ profile_user.following.count }})</span>
+            Following <span>({{ following_users|length }})</span>
         </h3>
-        {% if profile_user.following.all %}
+        {% if following_users %}
             <div class="profile-follow-list">
-                {% for followed in profile_user.following.all %}
+                {% for followed in following_users %}
                     <a href="{% url 'profile' username=followed.username %}">{{ followed.username }}</a>
                 {% endfor %}
             </div>

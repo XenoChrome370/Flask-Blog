@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Delete Account | Message Board{% endblock %}
+{% block page_class %}page-auth{% endblock %}
+
+{% block content %}
+<div class="auth-card card">
+    <div class="auth-brand">
+        <span class="logo-mark" aria-hidden="true"><i class="fas fa-user-slash"></i></span>
+    </div>
+    <h1>Delete account</h1>
+    <p class="page-subtitle">This permanently deletes your profile, posts, replies, and private messages.</p>
+
+    {% include 'includes/non_field_errors.html' with form=form %}
+
+    <form method="POST" class="form-stack" data-confirm="Delete your account permanently? This cannot be undone.">
+        {% csrf_token %}
+        {% include 'includes/password_field.html' with field=form.password %}
+        <button type="submit" class="btn btn-outline-danger btn-block">Delete my account</button>
+    </form>
+
+    <p class="auth-switch">
+        <a href="{% url 'my_profile' %}" class="auth-back">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Profile
+        </a>
+    </p>
+</div>
+{% endblock %}

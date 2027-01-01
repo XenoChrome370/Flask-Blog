@@ -25,14 +25,47 @@
         });
     }
 
+    var confirmDialog = document.getElementById('confirmDialog');
+    var confirmMessage = document.getElementById('confirmDialogMessage');
+    var pendingForm = null;
+
+    function askConfirm(message, form) {
+        if (confirmDialog && confirmMessage && typeof confirmDialog.showModal === 'function') {
+            pendingForm = form;
+            confirmMessage.textContent = message;
+            confirmDialog.showModal();
+            return;
+        }
+        if (window.confirm(message)) {
+            form.setAttribute('data-confirmed', '1');
+            form.requestSubmit();
+        }
+    }
+
+    if (confirmDialog) {
+        confirmDialog.addEventListener('close', function () {
+            var form = pendingForm;
+            pendingForm = null;
+            if (!form) return;
+            if (confirmDialog.returnValue === 'ok') {
+                form.setAttribute('data-confirmed', '1');
+                form.requestSubmit();
+            }
+        });
+    }
+
     document.addEventListener('submit', function (event) {
         var form = event.target;
         if (!form || form.nodeType !== 1) return;
         var message = form.getAttribute('data-confirm');
-        if (message && !window.confirm(message)) {
-            event.preventDefault();
-            event.stopPropagation();
+        if (!message) return;
+        if (form.getAttribute('data-confirmed') === '1') {
+            form.removeAttribute('data-confirmed');
+            return;
         }
+        event.preventDefault();
+        event.stopPropagation();
+        askConfirm(message, form);
     }, true);
 
     localizeTimestamps(document);

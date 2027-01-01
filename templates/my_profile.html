@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load blog_extras %}
+{% load static blog_extras %}
 
 {% block title %}My Profile | Message Board{% endblock %}
 
@@ -32,11 +32,11 @@
                 <span class="stat-label">Posts</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ profile_user.follower_users.count }}</span>
+                <span class="stat-number">{{ followers|length }}</span>
                 <span class="stat-label">Followers</span>
             </div>
             <div class="stat-box">
-                <span class="stat-number">{{ profile_user.following.count }}</span>
+                <span class="stat-number">{{ following_users|length }}</span>
                 <span class="stat-label">Following</span>
             </div>
         </div>
@@ -49,6 +49,9 @@
     </a>
     <a href="{% url 'favorites' %}">
         <i class="fas fa-star" aria-hidden="true"></i> My Favorites
+    </a>
+    <a href="{% url 'delete_account' %}">
+        <i class="fas fa-user-slash" aria-hidden="true"></i> Delete Account
     </a>
 </div>
 
@@ -68,12 +71,17 @@
 
     <section class="panel card profile-post-section">
         <h3><i class="fas fa-paper-plane" aria-hidden="true"></i> Post a Message</h3>
-        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" class="form-stack">
+        <form method="POST" action="{% url 'post' %}" enctype="multipart/form-data" class="form-stack" id="messageForm">
             {% csrf_token %}
             {% include 'next_field.html' %}
             <div class="field">
                 <label for="profile-message">Message</label>
                 <textarea name="text" id="profile-message" maxlength="{{ message_max_length }}" required placeholder="Share something..."></textarea>
+            </div>
+            <div id="mentionList" class="mention-list" role="listbox" aria-label="Mention suggestions" hidden>
+                {% for user in community_users %}
+                    <button type="button" class="mentionItem" data-username="{{ user.username }}" role="option">{{ user.username }}</button>
+                {% endfor %}
             </div>
             <div class="field">
                 <label for="profile-images">Add images (optional)</label>
@@ -121,4 +129,8 @@
 </section>
 
 {% include 'includes/pagination.html' %}
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/composer.js' %}"></script>
 {% endblock %}

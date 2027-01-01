@@ -1,14 +1,18 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
+from django.utils import timezone
+
 from .models import (
     Block,
     Hashtag,
     Message,
     MessageImage,
+    Notification,
     PrivateMessage,
     PrivateMessageImage,
     Reply,
+    Report,
     User,
 )
 
@@ -81,7 +85,7 @@ class MessageAdmin(admin.ModelAdmin):
 class ReplyAdmin(admin.ModelAdmin):
     list_display = ('id', 'message', 'author', 'short_text', 'created_at')
     search_fields = ('text', 'author__username')
-    autocomplete_fields = ('message', 'author')
+    autocomplete_fields = ('message', 'author', 'hashtags', 'mentions')
     readonly_fields = ('created_at',)
 
     @admin.display(description='Text')
@@ -106,3 +110,39 @@ class PrivateMessageAdmin(admin.ModelAdmin):
     @admin.display(description='Text')
     def short_text(self, obj):
         return obj.text[:80]
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ('id', 'recipient', 'actor', 'kind', 'read', 'created_at')
+    list_filter = ('kind', 'read', 'created_at')
+    search_fields = ('recipient__username', 'actor__username')
+    autocomplete_fields = ('recipient', 'actor', 'message', 'reply')
+    readonly_fields = ('created_at',)
+
+
+@admin.action(description='Mark selected reports resolved')
+def resolve_reports(modeladmin, request, queryset):
+    queryset.update(status=Report.STATUS_RESOLVED, reviewed_at=timezone.now(), reviewed_by=request.user)
+
+
+@admin.action(description='Dismiss selected reports')
+def dismiss_reports(modeladmin, request, queryset):
+    queryset.update(status=Report.STATUS_DISMISSED, reviewed_at=timezone.now(), reviewed_by=request.user)
+
+
+@admin.action(description='Ban reported users')
+def ban_reported_users(modeladmin, request, queryset):
+    user_ids = queryset.values_list('reported_user_id', flat=True)
+    User.objects.filter(pk__in=user_ids, is_superuser=False).update(banned=True)
+    queryset.update(status=Report.STATUS_RESOLVED, reviewed_at=timezone.now(), reviewed_by=request.user)
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    list_display = ('id', 'reporter', 'target_type', 'reported_user', 'status', 'created_at')
+    list_filter = ('status', 'target_type', 'created_at')
+    search_fields = ('reason', 'reporter__username', 'reported_user__username')
+    autocomplete_fields = ('reporter', 'reported_user', 'message', 'reply', 'reviewed_by')
+    readonly_fields = ('created_at',)
+    actions = (resolve_reports, dismiss_reports, ban_reported_users)

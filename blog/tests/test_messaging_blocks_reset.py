@@ -493,6 +493,8 @@ class MessagingBlocksAndResetTests(BaseTestCase):
             '/admin/blog/hashtag/',
             '/admin/blog/block/',
             '/admin/blog/privatemessage/',
+            '/admin/blog/notification/',
+            '/admin/blog/report/',
         ]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
 
